@@ -1,0 +1,10 @@
+# The first line decides the Home Assistant version that is tested (now 2026.10.4).
+# Raise it together with "homeassistant" in hacs.json.
+pytest-homeassistant-custom-component==0.13.375
+# The oldest version that manifest.json allows; also the one Home Assistant 2026.10.4 uses.
+pysnmp==7.1.27
+mypy==2.5.0
+ruff==0.17.8
+# The versions this Home Assistant release pins; the test plugin patches their internals.
+bluetooth-auto-recovery==1.6.4
+habluetooth==7.1.2

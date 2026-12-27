@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""Reachability and link state."""
+
+from __future__ import annotations
+
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .backends.base import PortStatus
+from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
+from .entity import GrandstreamEntity, GrandstreamPortEntity, async_add_port_entities
+
+PARALLEL_UPDATES = 0
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: GrandstreamConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
+    """Add the binary sensors of a device."""
+    coordinator = entry.runtime_data
+    async_add_entities([OnlineSensor(coordinator)])
+    async_add_port_entities(entry, async_add_entities, lambda port: [LinkSensor(coordinator, port)])
+
+
+class OnlineSensor(GrandstreamEntity, BinarySensorEntity):
+    """Whether the device answers."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "online"
+
+    def __init__(self, coordinator: GrandstreamCoordinator) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, "online")
+
+    @property
+    def available(self) -> bool:
+        """Always available: being unreachable is the information."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if the last poll worked."""
+        return self.coordinator.last_update_success
+
+
+class LinkSensor(GrandstreamPortEntity, BinarySensorEntity):
+    """Whether an interface has a link."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "port_link"
+
+    def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus) -> None:
+        """Initialize the sensor; virtual interfaces start disabled."""
+        super().__init__(coordinator, port, "link")
+        self._attr_entity_registry_enabled_default = port.physical
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the link state."""
+        return self.coordinator.data.ports[self._port_key].link

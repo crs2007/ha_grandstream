@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: input
+    id: ha
+    attributes: { label: Home Assistant version, placeholder: "2026.12.3" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Integration version, placeholder: "2027.1.0" }
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes: { label: Device model and firmware, placeholder: "GWN7003, 1.0.11.63" }
+    validations: { required: true }
+  - type: dropdown
+    id: connection
+    attributes: { label: Connection, options: [SNMP v1, SNMP v2c, SNMP v3] }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: "What happened, and what did you expect?" }
+    validations: { required: true }
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics and log
+      description: Attach the diagnostics file from the device page, and any log lines about "grandstream".
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private data
+      options:
+        - label: I checked that no community, key, public IP address or serial number is included.
+          required: true

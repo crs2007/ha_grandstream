@@ -1,0 +1,179 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""Setup, repair, address change and options."""
+
+from __future__ import annotations
+
+from typing import Any
+from unittest.mock import patch
+
+from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.grandstream.backends import oids
+from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError
+from custom_components.grandstream.const import DOMAIN
+
+from .conftest import ENTRY_DATA, MAC, FakeReader
+
+HOST = {"host": "192.0.2.1", "port": 161, "snmp_version": "2c"}
+COMMUNITY = {"community": "example-secret"}
+USER = {
+    "username": "reader",
+    "auth_protocol": "sha",
+    "auth_key": "example-key",
+    "priv_protocol": "aes",
+    "priv_key": "example-key",
+}
+
+
+async def _start(hass: HomeAssistant, host: dict[str, Any]) -> dict[str, Any]:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "user")
+    return await hass.config_entries.flow.async_configure(result["flow_id"], host)
+
+
+async def _send(hass: HomeAssistant, result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    await hass.async_block_till_done()
+    return result
+
+
+async def test_community(hass: HomeAssistant, router: FakeReader) -> None:
+    """SNMP v2c needs an address and a community."""
+    result = await _start(hass, HOST)
+    assert result["step_id"] == "community"
+    result = await _send(hass, result, COMMUNITY)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert (result["title"], result["result"].unique_id) == ("Example router", MAC)
+    assert result["data"] == ENTRY_DATA
+
+
+async def test_v3(hass: HomeAssistant, router: FakeReader) -> None:
+    """SNMP v3 needs a user."""
+    result = await _start(hass, {**HOST, "snmp_version": "3"})
+    assert result["step_id"] == "credentials"
+    result = await _send(hass, result, USER)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {**HOST, "snmp_version": "3", **USER}
+
+
+@pytest.mark.parametrize(
+    ("change", "errors"),
+    [
+        ({"auth_key": "short"}, {"auth_key": "key_too_short"}),
+        ({"priv_key": "short"}, {"priv_key": "key_too_short"}),
+        ({"auth_protocol": "none"}, {"priv_protocol": "privacy_needs_auth"}),
+    ],
+)
+async def test_v3_checks(
+    hass: HomeAssistant, router: FakeReader, change: dict[str, str], errors: dict[str, str]
+) -> None:
+    """Impossible settings are explained before the device is asked."""
+    result = await _start(hass, {**HOST, "snmp_version": "3"})
+    result = await _send(hass, result, {**USER, **change})
+    assert result["errors"] == errors
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (GwnConnectionError("x"), "cannot_connect_community"),
+        (GwnAuthError("x"), "invalid_auth"),
+        (RuntimeError("x"), "unknown"),
+    ],
+)
+async def test_errors_can_be_corrected(hass: HomeAssistant, router: FakeReader, error: Exception, message: str) -> None:
+    """The form stays open after an error and works afterwards."""
+    router.error = error  # type: ignore[assignment]
+    result = await _send(hass, await _start(hass, HOST), COMMUNITY)
+    assert result["errors"] == {"base": message}
+    assert router.closed == 1
+    router.error = None
+    result = await _send(hass, result, COMMUNITY)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_other_brand(hass: HomeAssistant, router: FakeReader) -> None:
+    """A device of another brand is refused."""
+    router.values = {f"{oids.SYS_DESCR}.0": b"Some printer"}
+    result = await _send(hass, await _start(hass, HOST), COMMUNITY)
+    assert result["errors"] == {"base": "unsupported_device"}
+
+
+async def test_already_configured(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """A device is only added once; its address is updated."""
+    entry.add_to_hass(hass)
+    result = await _send(hass, await _start(hass, {**HOST, "host": "192.0.2.9"}), COMMUNITY)
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "already_configured")
+    assert entry.data["host"] == "192.0.2.9"
+
+
+async def test_reauth(hass: HomeAssistant, router: FakeReader) -> None:
+    """New keys replace the old ones, which are never shown."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, data={**HOST, "snmp_version": "3", **USER})
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "credentials"
+    suggested = {str(key): (key.description or {}).get("suggested_value") for key in result["data_schema"].schema}
+    assert suggested["username"] == "reader"
+    assert suggested["auth_key"] is None
+
+    result = await _send(hass, result, {**USER, "auth_key": "another-key"})
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reauth_successful")
+    assert entry.data["auth_key"] == "another-key"
+
+
+async def test_reconfigure(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Address and version can change, and the old secret is removed."""
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await _send(hass, result, {"host": "192.0.2.5", "port": 1161, "snmp_version": "3"})
+    result = await _send(hass, result, USER)
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
+    assert entry.data == {"host": "192.0.2.5", "port": 1161, "snmp_version": "3", **USER}
+
+
+async def test_reconfigure_other_device(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """An entry can't be pointed at another device."""
+    entry.add_to_hass(hass)
+    router.values[f"{oids.GS_ROUTER_MAC}.0"] = b"00:00:5E:00:53:99"
+    result = await _send(hass, await entry.start_reconfigure_flow(hass), HOST)
+    result = await _send(hass, result, COMMUNITY)
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "wrong_device")
+
+
+@pytest.mark.parametrize(
+    ("mac", "reason", "host"),
+    [("00005e005301", "already_configured", "192.0.2.7"), ("00005e005377", "not_supported", "192.0.2.1")],
+)
+async def test_dhcp(
+    hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry, mac: str, reason: str, host: str
+) -> None:
+    """A known device is followed to its new address."""
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_DHCP},
+        data=DhcpServiceInfo(ip="192.0.2.7", hostname="router", macaddress=mac),
+    )
+    await hass.async_block_till_done()
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, reason)
+    assert entry.data["host"] == host
+
+
+async def test_options(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """The interval can be changed and is used at once."""
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    with patch("custom_components.grandstream.coordinator._LOGGER"):
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"scan_interval": 60})
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.runtime_data.update_interval.total_seconds() == 60

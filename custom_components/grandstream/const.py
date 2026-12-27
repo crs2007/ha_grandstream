@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""Constants for the Grandstream Networking integration."""
+
+from datetime import timedelta
+from typing import Final
+
+DOMAIN: Final = "grandstream"
+MANUFACTURER: Final = "Grandstream"
+
+CONF_AUTH_KEY: Final = "auth_key"
+CONF_AUTH_PROTOCOL: Final = "auth_protocol"
+CONF_COMMUNITY: Final = "community"
+CONF_PRIV_KEY: Final = "priv_key"
+CONF_PRIV_PROTOCOL: Final = "priv_protocol"
+CONF_SNMP_VERSION: Final = "snmp_version"
+
+DEFAULT_PORT: Final = 161
+DEFAULT_SCAN_INTERVAL: Final = timedelta(seconds=30)
+MIN_SCAN_INTERVAL: Final = 15
+MAX_SCAN_INTERVAL: Final = 600

@@ -1,0 +1,148 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to a device",
+        "description": "Turn on SNMP on the router, switch or access point first. This integration only reads from the device.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "snmp_version": "SNMP version"
+        },
+        "data_description": {
+          "host": "IP address or host name of the device.",
+          "port": "SNMP port, normally 161.",
+          "snmp_version": "Choose v3 if the device offers it: v1 and v2c send everything unencrypted."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the connection",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "snmp_version": "SNMP version"
+        },
+        "data_description": {
+          "host": "IP address or host name of the device.",
+          "port": "SNMP port, normally 161.",
+          "snmp_version": "Choose v3 if the device offers it: v1 and v2c send everything unencrypted."
+        }
+      },
+      "community": {
+        "title": "Sign in",
+        "description": "Enter the read community set on {host}.",
+        "data": {
+          "community": "Community"
+        },
+        "data_description": {
+          "community": "Use the read-only community, never the write community."
+        }
+      },
+      "credentials": {
+        "title": "Sign in",
+        "description": "Enter the SNMP v3 user set on {host}.",
+        "data": {
+          "username": "Username",
+          "auth_protocol": "Authentication",
+          "auth_key": "Authentication key",
+          "priv_protocol": "Encryption",
+          "priv_key": "Encryption key"
+        },
+        "data_description": {
+          "username": "SNMP v3 user name.",
+          "auth_protocol": "Must match the setting on the device.",
+          "auth_key": "At least 8 characters.",
+          "priv_protocol": "Must match the setting on the device.",
+          "priv_key": "At least 8 characters."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The device did not answer. Check the address and that SNMP is turned on.",
+      "cannot_connect_community": "The device did not answer. Check the address, that SNMP is turned on, and the community: devices stay silent when it is wrong.",
+      "invalid_auth": "The device rejected the user, a key or a protocol.",
+      "key_too_short": "Enter a key of at least 8 characters.",
+      "privacy_needs_auth": "Encryption needs authentication as well.",
+      "unknown": "Unexpected error. See the log for details.",
+      "unsupported_device": "The device answered, but was not recognized as a Grandstream router, switch or access point."
+    },
+    "abort": {
+      "already_configured": "This device is already set up.",
+      "not_supported": "This device can't be set up automatically.",
+      "reauth_successful": "Signed in again.",
+      "reconfigure_successful": "The connection was changed.",
+      "wrong_device": "This is a different device. Add it as a new one instead."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "scan_interval": "Update interval"
+        },
+        "data_description": {
+          "scan_interval": "How often the device is read."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "Online"
+      },
+      "port_link": {
+        "name": "{port} link"
+      }
+    },
+    "sensor": {
+      "port_rx": {
+        "name": "{port} received"
+      },
+      "port_speed": {
+        "name": "{port} link speed"
+      },
+      "port_tx": {
+        "name": "{port} sent"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_auth": {
+      "message": "The device rejected the SNMP credentials."
+    },
+    "update_failed": {
+      "message": "Could not read the device: {error}"
+    },
+    "wrong_device": {
+      "message": "A different device answers at this address."
+    }
+  },
+  "selector": {
+    "snmp_version": {
+      "options": {
+        "1": "v1",
+        "2c": "v2c",
+        "3": "v3 (recommended)"
+      }
+    },
+    "auth_protocol": {
+      "options": {
+        "none": "None",
+        "md5": "MD5",
+        "sha": "SHA-1",
+        "sha256": "SHA-256",
+        "sha512": "SHA-512"
+      }
+    },
+    "priv_protocol": {
+      "options": {
+        "none": "None",
+        "des": "DES",
+        "aes": "AES-128",
+        "aes256": "AES-256"
+      }
+    }
+  }
+}

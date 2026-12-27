@@ -1,0 +1,28 @@
+name: Device support
+description: Report that a model works, or help to add one
+labels: [device support]
+body:
+  - type: input
+    id: device
+    attributes: { label: Device model and firmware, placeholder: "GWN7711P, 1.0.3.5" }
+    validations: { required: true }
+  - type: dropdown
+    id: state
+    attributes: { label: "How does it work today?", options: [It works, It works partly, It is not recognized] }
+    validations: { required: true }
+  - type: textarea
+    id: probe
+    attributes:
+      label: Recording
+      description: Output of `python scripts/probe.py <host>`. Read it before you paste it.
+      render: text
+  - type: textarea
+    id: notes
+    attributes: { label: "What is missing or wrong?" }
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Private data
+      options:
+        - label: This is output of scripts/probe.py, not a raw SNMP walk, and I read it for private data.
+          required: true

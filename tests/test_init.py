@@ -1,0 +1,140 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""Setup, updates, failures and removal."""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.grandstream.backends import oids
+from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError
+from custom_components.grandstream.const import DOMAIN
+from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
+
+from .conftest import MAC, FakeReader
+
+
+async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+def _state(hass: HomeAssistant, platform: str, key: str) -> str | None:
+    entity_id = er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{MAC}_{key}")
+    assert entity_id, key
+    state = hass.states.get(entity_id)
+    return state.state if state else None
+
+
+async def test_setup_and_unload(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """A router gets a device and entities, and is released again."""
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.LOADED
+
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, MAC), entry.entry_id)
+    assert device
+    assert (device.name, device.model, device.sw_version) == ("Example router", "GWN7003", "1.0.0.1")
+
+    assert _state(hass, "binary_sensor", "online") == "on"
+    assert _state(hass, "binary_sensor", "port_eth0_link") == "on"
+    assert _state(hass, "sensor", "uptime") not in (None, "unknown", "unavailable")
+    # Virtual interfaces and all interface sensors wait until the user wants them.
+    assert _state(hass, "binary_sensor", "port_br-lan_link") is None
+    assert _state(hass, "sensor", "port_eth0_rx") is None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert router.closed == 1
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_rates(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Throughput needs two polls and is unknown after a restart."""
+    with patch("custom_components.grandstream.coordinator.monotonic", return_value=1000.0):
+        await _setup(hass, entry)
+    assert _state(hass, "sensor", "port_eth0_speed") == "1000"
+    assert _state(hass, "sensor", "port_eth0_rx") == "unknown"
+
+    async def poll(at: float) -> None:
+        with patch("custom_components.grandstream.coordinator.monotonic", return_value=at):
+            await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+
+    router.values[f"{oids.IF_HC_IN_OCTETS}.2"] = 1_000_000 + 10_000_000
+    router.values[f"{oids.HR_SYSTEM_UPTIME}.0"] = 8_641_000
+    await poll(1010.0)
+    assert float(_state(hass, "sensor", "port_eth0_rx") or 0) == 8.0  # Mbit/s
+    assert float(_state(hass, "sensor", "port_eth0_tx") or 1) == 0.0
+
+    router.values[f"{oids.HR_SYSTEM_UPTIME}.0"] = 100
+    await poll(1020.0)
+    assert _state(hass, "sensor", "port_eth0_rx") == "unknown"
+
+
+async def test_device_offline(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Values disappear while the device is silent and come back by themselves."""
+    await _setup(hass, entry)
+    router.error = GwnConnectionError("no answer")
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "binary_sensor", "online") == "off"
+    assert _state(hass, "binary_sensor", "port_eth0_link") == "unavailable"
+
+    router.error = None
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "binary_sensor", "online") == "on"
+    assert _state(hass, "binary_sensor", "port_eth0_link") == "on"
+
+
+async def test_new_and_missing_interface(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """An interface that appears later gets entities; one that disappears is unavailable."""
+    await _setup(hass, entry)
+    for oid, value in ((oids.IF_NAME, b"eth1"), (oids.IF_OPER_STATUS, 2), (oids.IF_CONNECTOR_PRESENT, 1)):
+        router.values[f"{oid}.3"] = value
+    del router.values[f"{oids.IF_OPER_STATUS}.2"]
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "binary_sensor", "port_eth1_link") == "off"
+    assert _state(hass, "binary_sensor", "port_eth0_link") == "unavailable"
+
+
+async def test_setup_retries(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """A silent device is tried again later, and the connection is released."""
+    router.error = GwnConnectionError("no answer")
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert router.closed == 1
+
+
+async def test_rejected_credentials(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Rejected credentials start the repair flow."""
+    router.error = GwnAuthError("wrong digest")
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert [flow["context"]["source"] for flow in hass.config_entries.flow.async_progress()] == [SOURCE_REAUTH]
+
+
+async def test_other_device_at_address(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Values of another device are never shown under the wrong name."""
+    router.values[f"{oids.GS_ROUTER_MAC}.0"] = b"00:00:5E:00:53:99"
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_diagnostics(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Diagnostics help without telling who the user is."""
+    await _setup(hass, entry)
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["identity"]["model"] == "GWN7003"
+    assert [port["key"] for port in result["ports"]] == ["lo", "eth0", "br-lan"]
+    for private in ("192.0.2.1", "example-secret", MAC, "EXAMPLE0001", "Example router"):
+        assert private not in str(result)

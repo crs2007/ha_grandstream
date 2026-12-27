@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""Shared entity code."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+
+from homeassistant.core import callback
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .backends.base import PortStatus
+from .const import DOMAIN, MANUFACTURER
+from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
+
+
+class GrandstreamEntity(CoordinatorEntity[GrandstreamCoordinator]):
+    """An entity of a device."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: GrandstreamCoordinator, key: str) -> None:
+        """Attach the entity to its device."""
+        super().__init__(coordinator)
+        identity = coordinator.identity
+        self._attr_unique_id = f"{identity.mac}_{key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, identity.mac)},
+            connections={(CONNECTION_NETWORK_MAC, identity.mac)},
+            manufacturer=MANUFACTURER,
+            model=identity.model,
+            name=identity.name or identity.model or MANUFACTURER,
+            serial_number=identity.serial,
+            sw_version=identity.firmware,
+        )
+
+
+class GrandstreamPortEntity(GrandstreamEntity):
+    """An entity of one network interface."""
+
+    def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus, key: str) -> None:
+        """Attach the entity to its interface."""
+        super().__init__(coordinator, f"port_{port.key}_{key}")
+        self._port_key = port.key
+        self._attr_translation_placeholders = {"port": port.key}
+
+    @property
+    def available(self) -> bool:
+        """Return False while the device does not list the interface."""
+        return super().available and self._port_key in self.coordinator.data.ports
+
+
+@callback
+def async_add_port_entities(
+    entry: GrandstreamConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+    create: Callable[[PortStatus], Iterable[Entity]],
+) -> None:
+    """Add entities for all interfaces, now and whenever a new one appears."""
+    coordinator = entry.runtime_data
+    known: set[str] = set()
+
+    @callback
+    def add_new() -> None:
+        new = [port for key, port in coordinator.data.ports.items() if key not in known]
+        if new:
+            known.update(port.key for port in new)
+            async_add_entities(entity for port in new for entity in create(port))
+
+    entry.async_on_unload(coordinator.async_add_listener(add_new))
+    add_new()

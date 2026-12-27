@@ -1,0 +1,231 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""Setup, sign-in repair, address change and options."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+import logging
+from typing import Any
+
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_USERNAME, UnitOfTime
+from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+import probatio as vol
+
+from .backends.base import DeviceIdentity, GwnAuthError, GwnConnectionError, GwnUnsupportedError
+from .backends.snmp import AUTH_PROTOCOLS, PRIV_PROTOCOLS, format_mac
+from .const import (
+    CONF_AUTH_KEY,
+    CONF_AUTH_PROTOCOL,
+    CONF_COMMUNITY,
+    CONF_PRIV_KEY,
+    CONF_PRIV_PROTOCOL,
+    CONF_SNMP_VERSION,
+    DEFAULT_PORT,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MANUFACTURER,
+    MAX_SCAN_INTERVAL,
+    MIN_SCAN_INTERVAL,
+)
+from .coordinator import async_create_backend
+
+_LOGGER = logging.getLogger(__name__)
+
+_SECRET = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
+def _select(options: list[str], translation_key: str) -> SelectSelector:
+    return SelectSelector(SelectSelectorConfig(options=options, translation_key=translation_key))
+
+
+HOST_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_HOST): TextSelector(),
+        vol.Required(CONF_PORT, default=DEFAULT_PORT): NumberSelector(
+            NumberSelectorConfig(min=1, max=65535, mode=NumberSelectorMode.BOX)
+        ),
+        vol.Required(CONF_SNMP_VERSION, default="2c"): _select(["1", "2c", "3"], "snmp_version"),
+    }
+)
+COMMUNITY_SCHEMA = vol.Schema({vol.Required(CONF_COMMUNITY): _SECRET})
+USER_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_USERNAME): TextSelector(),
+        vol.Required(CONF_AUTH_PROTOCOL, default="sha"): _select(list(AUTH_PROTOCOLS), "auth_protocol"),
+        vol.Optional(CONF_AUTH_KEY): _SECRET,
+        vol.Required(CONF_PRIV_PROTOCOL, default="aes"): _select(list(PRIV_PROTOCOLS), "priv_protocol"),
+        vol.Optional(CONF_PRIV_KEY): _SECRET,
+    }
+)
+
+
+def _check_keys(user_input: Mapping[str, Any]) -> dict[str, str]:
+    """Return form errors for SNMPv3 settings that can't work together."""
+    errors = {}
+    for protocol, key in ((CONF_AUTH_PROTOCOL, CONF_AUTH_KEY), (CONF_PRIV_PROTOCOL, CONF_PRIV_KEY)):
+        if user_input[protocol] != "none" and len(user_input.get(key, "")) < 8:
+            errors[key] = "key_too_short"
+    if user_input[CONF_PRIV_PROTOCOL] != "none" and user_input[CONF_AUTH_PROTOCOL] == "none":
+        errors[CONF_PRIV_PROTOCOL] = "privacy_needs_auth"
+    return errors
+
+
+class GrandstreamConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Add or change a device."""
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        """Start with nothing entered."""
+        self._data: dict[str, Any] = {}
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> GrandstreamOptionsFlow:
+        """Return the options flow."""
+        return GrandstreamOptionsFlow()
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask where the device is."""
+        if user_input is not None:
+            return await self._async_host_entered(user_input)
+        return self.async_show_form(step_id="user", data_schema=HOST_SCHEMA)
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Change address or sign-in of a device."""
+        if user_input is not None:
+            return await self._async_host_entered(user_input)
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(HOST_SCHEMA, self._get_reconfigure_entry().data),
+        )
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        """Ask for new credentials after the device rejected the old ones."""
+        return await self._async_host_entered(
+            {key: entry_data[key] for key in (CONF_HOST, CONF_PORT, CONF_SNMP_VERSION)}
+        )
+
+    async def async_step_dhcp(self, discovery_info: DhcpServiceInfo) -> ConfigFlowResult:
+        """Follow a known device to its new address."""
+        await self.async_set_unique_id(format_mac(discovery_info.macaddress))
+        self._abort_if_unique_id_configured(updates={CONF_HOST: discovery_info.ip})
+        # Only registered devices are matched, so this is one that is set up by another entry.
+        return self.async_abort(reason="not_supported")
+
+    async def _async_host_entered(self, user_input: dict[str, Any]) -> ConfigFlowResult:
+        self._data = {**user_input, CONF_PORT: int(user_input[CONF_PORT])}
+        if self._data[CONF_SNMP_VERSION] == "3":
+            return await self.async_step_credentials()
+        return await self.async_step_community()
+
+    async def async_step_community(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the community (SNMP v1 and v2c)."""
+        return await self._async_sign_in("community", COMMUNITY_SCHEMA, user_input, {})
+
+    async def async_step_credentials(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the user (SNMP v3)."""
+        errors = {} if user_input is None else _check_keys(user_input)
+        return await self._async_sign_in("credentials", USER_SCHEMA, user_input, errors)
+
+    async def _async_sign_in(
+        self, step_id: str, schema: vol.Schema, user_input: dict[str, Any] | None, errors: dict[str, str]
+    ) -> ConfigFlowResult:
+        if user_input is not None and not errors:
+            data = {**self._data, **user_input}
+            identity, error = await self._async_try(data)
+            if identity is not None:
+                return await self._async_finish(identity, data)
+            errors = {"base": error}
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(schema, self._suggested(user_input)),
+            errors=errors,
+            description_placeholders={"host": self._data[CONF_HOST]},
+        )
+
+    def _suggested(self, user_input: dict[str, Any] | None) -> dict[str, Any]:
+        """Keep what was entered, but never send a stored secret back to the browser."""
+        if user_input is not None:
+            return user_input
+        if self.source == SOURCE_REAUTH:
+            stored = self._get_reauth_entry().data
+        elif self.source == SOURCE_RECONFIGURE:
+            stored = self._get_reconfigure_entry().data
+        else:
+            return {}
+        return {key: stored[key] for key in (CONF_USERNAME, CONF_AUTH_PROTOCOL, CONF_PRIV_PROTOCOL) if key in stored}
+
+    async def _async_try(self, data: dict[str, Any]) -> tuple[DeviceIdentity | None, str]:
+        backend = None
+        try:
+            backend = await async_create_backend(self.hass, data)
+            return await backend.async_probe(), ""
+        except GwnAuthError:
+            return None, "invalid_auth"
+        except GwnConnectionError as err:
+            _LOGGER.debug("No answer from the device: %s", err)
+            return None, "cannot_connect" if data[CONF_SNMP_VERSION] == "3" else "cannot_connect_community"
+        except GwnUnsupportedError as err:
+            _LOGGER.debug("Not a Grandstream networking device: %s", err)
+            return None, "unsupported_device"
+        except Exception:
+            _LOGGER.exception("Unexpected error while connecting")
+            return None, "unknown"
+        finally:
+            if backend is not None:
+                backend.close()
+
+    async def _async_finish(self, identity: DeviceIdentity, data: dict[str, Any]) -> ConfigFlowResult:
+        await self.async_set_unique_id(identity.mac)
+        if self.source in (SOURCE_REAUTH, SOURCE_RECONFIGURE):
+            self._abort_if_unique_id_mismatch(reason="wrong_device")
+            entry = self._get_reauth_entry() if self.source == SOURCE_REAUTH else self._get_reconfigure_entry()
+            # Replace everything: a switch from v3 to v2c must not leave old keys behind.
+            return self.async_update_reload_and_abort(entry, data=data)
+        self._abort_if_unique_id_configured(updates={CONF_HOST: data[CONF_HOST]})
+        return self.async_create_entry(title=identity.name or identity.model or MANUFACTURER, data=data)
+
+
+class GrandstreamOptionsFlow(OptionsFlowWithReload):
+    """Change how often a device is read."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Show the options."""
+        if user_input is not None:
+            return self.async_create_entry(data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])})
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_SCAN_INTERVAL, default=int(DEFAULT_SCAN_INTERVAL.total_seconds())): NumberSelector(
+                    NumberSelectorConfig(
+                        min=MIN_SCAN_INTERVAL,
+                        max=MAX_SCAN_INTERVAL,
+                        unit_of_measurement=UnitOfTime.SECONDS,
+                        mode=NumberSelectorMode.BOX,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="init", data_schema=self.add_suggested_values_to_schema(schema, self.config_entry.options)
+        )

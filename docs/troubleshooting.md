@@ -1,0 +1,23 @@
+# Troubleshooting
+
+| Message or symptom | What to check |
+|---|---|
+| "The device did not answer" | Address, SNMP turned on, UDP port 161 allowed between Home Assistant and the device. With v1 or v2c, also the community: devices stay silent when it is wrong. |
+| "The device rejected the user, a key or a protocol" | User name, both keys, and that both protocols match the device. |
+| "Not recognized as a Grandstream router, switch or access point" | The address belongs to another device, or your model describes itself differently. In the second case, open a device support issue. |
+| "A different device answers at this address" | The address was given to another device. Use **Reconfigure** to enter the new one. |
+| Model or firmware is empty | The device does not offer it in the expected place. A recording helps to fix this. |
+| Received and sent are unknown | Normal for one interval after a start, and after the device restarts. |
+| No link entity for a port | The device may not report physical ports. Check the disabled entities on the device page. |
+
+## Check SNMP without Home Assistant
+
+```bash
+python scripts/probe.py 192.0.2.1
+```
+
+If this gets no answer either, the cause is the device, the network or the credentials.
+
+## Report a problem
+
+Download the diagnostics from the device page and attach them to a bug report. For more detail, choose **Enable debug logging** on the integration page, reproduce the problem and turn it off again. Unlike the diagnostics, the log can contain addresses, so read it before you share it.

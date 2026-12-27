@@ -1,0 +1,16 @@
+{
+  "domain": "grandstream",
+  "name": "Grandstream Networking",
+  "categories": ["computers_network.monitoring", "presence_location.network_presence"],
+  "codeowners": ["@crs2007"],
+  "config_flow": true,
+  "connectivity": ["network"],
+  "dhcp": [{ "registered_devices": true }],
+  "documentation": "https://github.com/crs2007/ha_grandstream",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/crs2007/ha_grandstream/issues",
+  "loggers": ["pysnmp"],
+  "requirements": ["pysnmp>=7.1.27,<8"],
+  "version": "2027.1.0b1"
+}

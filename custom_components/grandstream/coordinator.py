@@ -1,0 +1,154 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""Polls one device and turns its counters into rates."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+import logging
+from time import monotonic
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_USERNAME
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .backends.base import DeviceIdentity, DeviceStatus, GwnAuthError, GwnBackend, GwnError, PortStatus
+from .backends.snmp import PysnmpReader, SnmpBackend, SnmpConfig
+from .const import (
+    CONF_AUTH_KEY,
+    CONF_AUTH_PROTOCOL,
+    CONF_COMMUNITY,
+    CONF_PRIV_KEY,
+    CONF_PRIV_PROTOCOL,
+    CONF_SNMP_VERSION,
+    DEFAULT_PORT,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+type GrandstreamConfigEntry = ConfigEntry[GrandstreamCoordinator]
+
+
+async def async_create_backend(hass: HomeAssistant, data: Mapping[str, Any]) -> GwnBackend:
+    """Create the connection described by config entry data."""
+    config = SnmpConfig(
+        host=data[CONF_HOST],
+        port=int(data.get(CONF_PORT, DEFAULT_PORT)),
+        version=data[CONF_SNMP_VERSION],
+        community=data.get(CONF_COMMUNITY, ""),
+        username=data.get(CONF_USERNAME, ""),
+        auth_protocol=data.get(CONF_AUTH_PROTOCOL, "none"),
+        auth_key=data.get(CONF_AUTH_KEY),
+        priv_protocol=data.get(CONF_PRIV_PROTOCOL, "none"),
+        priv_key=data.get(CONF_PRIV_KEY),
+    )
+    return SnmpBackend(await hass.async_add_executor_job(PysnmpReader, config))
+
+
+@dataclass(frozen=True, slots=True)
+class PortRates:
+    """Throughput of one interface in bits per second."""
+
+    rx: float | None = None
+    tx: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GrandstreamData:
+    """What the entities read."""
+
+    started: datetime | None
+    ports: dict[str, PortStatus]
+    rates: dict[str, PortRates]
+
+
+def counter_rate(previous: int | None, current: int | None, bits: int, seconds: float) -> float | None:
+    """Return bits per second between two byte counters, None if they can't be compared."""
+    if previous is None or current is None or seconds <= 0:
+        return None
+    delta = current - previous
+    if delta < 0:
+        if bits != 32:  # a 64-bit counter never overflows in practice: it was reset
+            return None
+        delta += 2**32
+    return delta * 8 / seconds
+
+
+class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
+    """Reads the state of one device."""
+
+    config_entry: GrandstreamConfigEntry
+    identity: DeviceIdentity
+
+    def __init__(self, hass: HomeAssistant, entry: GrandstreamConfigEntry, backend: GwnBackend) -> None:
+        """Initialize the coordinator."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} {entry.title}",
+            update_interval=timedelta(
+                seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL.total_seconds())
+            ),
+        )
+        self._backend = backend
+        self._previous: tuple[float, DeviceStatus] | None = None
+
+    async def _async_setup(self) -> None:
+        """Identify the device once."""
+        try:
+            self.identity = await self._backend.async_probe()
+        except GwnError as err:
+            raise self._translate(err) from err
+        if self.identity.mac != self.config_entry.unique_id:
+            raise UpdateFailed(translation_domain=DOMAIN, translation_key="wrong_device")
+
+    async def _async_update_data(self) -> GrandstreamData:
+        """Read the current state."""
+        try:
+            status = await self._backend.async_get_status()
+        except GwnError as err:
+            raise self._translate(err) from err
+
+        now = monotonic()
+        rates = self._rates(now, status)
+        self._previous = (now, status)
+        started = None
+        if status.uptime_seconds is not None:
+            started = dt_util.utcnow() - timedelta(seconds=status.uptime_seconds)
+        return GrandstreamData(started=started, ports=status.ports, rates=rates)
+
+    def _rates(self, now: float, status: DeviceStatus) -> dict[str, PortRates]:
+        if self._previous is None:
+            return {}
+        then, before = self._previous
+        if (status.uptime_seconds or 0) < (before.uptime_seconds or 0):  # restarted: counters are new
+            return {}
+        rates = {}
+        for key, port in status.ports.items():
+            old = before.ports.get(key)
+            if old is None or old.counter_bits != port.counter_bits:
+                continue
+            rates[key] = PortRates(
+                rx=counter_rate(old.rx_bytes, port.rx_bytes, port.counter_bits, now - then),
+                tx=counter_rate(old.tx_bytes, port.tx_bytes, port.counter_bits, now - then),
+            )
+        return rates
+
+    @staticmethod
+    def _translate(err: GwnError) -> Exception:
+        if isinstance(err, GwnAuthError):
+            return ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="invalid_auth")
+        return UpdateFailed(
+            translation_domain=DOMAIN,
+            translation_key="update_failed",
+            translation_placeholders={"error": str(err)},
+        )

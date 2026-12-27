@@ -1,0 +1,148 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "חיבור להתקן",
+        "description": "יש להפעיל תחילה SNMP בנתב, במתג או בנקודת הגישה. האינטגרציה רק קוראת מההתקן.",
+        "data": {
+          "host": "כתובת",
+          "port": "פורט",
+          "snmp_version": "גרסת SNMP"
+        },
+        "data_description": {
+          "host": "כתובת IP או שם המארח של ההתקן.",
+          "port": "פורט SNMP, בדרך כלל 161.",
+          "snmp_version": "מומלץ לבחור v3 אם ההתקן תומך בה: v1 ו-v2c שולחות הכול ללא הצפנה."
+        }
+      },
+      "reconfigure": {
+        "title": "שינוי החיבור",
+        "data": {
+          "host": "כתובת",
+          "port": "פורט",
+          "snmp_version": "גרסת SNMP"
+        },
+        "data_description": {
+          "host": "כתובת IP או שם המארח של ההתקן.",
+          "port": "פורט SNMP, בדרך כלל 161.",
+          "snmp_version": "מומלץ לבחור v3 אם ההתקן תומך בה: v1 ו-v2c שולחות הכול ללא הצפנה."
+        }
+      },
+      "community": {
+        "title": "התחברות",
+        "description": "יש להזין את קהילת הקריאה שהוגדרה ב-{host}.",
+        "data": {
+          "community": "קהילה (community)"
+        },
+        "data_description": {
+          "community": "יש להשתמש בקהילה לקריאה בלבד, אף פעם לא בקהילת הכתיבה."
+        }
+      },
+      "credentials": {
+        "title": "התחברות",
+        "description": "יש להזין את משתמש SNMP v3 שהוגדר ב-{host}.",
+        "data": {
+          "username": "שם משתמש",
+          "auth_protocol": "אימות",
+          "auth_key": "מפתח אימות",
+          "priv_protocol": "הצפנה",
+          "priv_key": "מפתח הצפנה"
+        },
+        "data_description": {
+          "username": "שם המשתמש של SNMP v3.",
+          "auth_protocol": "חייב להתאים להגדרה בהתקן.",
+          "auth_key": "לפחות 8 תווים.",
+          "priv_protocol": "חייבת להתאים להגדרה בהתקן.",
+          "priv_key": "לפחות 8 תווים."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "ההתקן לא ענה. יש לבדוק את הכתובת ושה-SNMP מופעל.",
+      "cannot_connect_community": "ההתקן לא ענה. יש לבדוק את הכתובת, שה-SNMP מופעל ואת הקהילה: התקנים אינם עונים כשהיא שגויה.",
+      "invalid_auth": "ההתקן דחה את המשתמש, מפתח או פרוטוקול.",
+      "key_too_short": "יש להזין מפתח של 8 תווים לפחות.",
+      "privacy_needs_auth": "הצפנה מחייבת גם אימות.",
+      "unknown": "שגיאה לא צפויה. הפרטים ביומן.",
+      "unsupported_device": "ההתקן ענה, אך לא זוהה כנתב, מתג או נקודת גישה של Grandstream."
+    },
+    "abort": {
+      "already_configured": "ההתקן כבר מוגדר.",
+      "not_supported": "לא ניתן להגדיר את ההתקן אוטומטית.",
+      "reauth_successful": "ההתחברות חודשה.",
+      "reconfigure_successful": "החיבור שונה.",
+      "wrong_device": "זהו התקן אחר. יש להוסיף אותו כהתקן חדש."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "אפשרויות",
+        "data": {
+          "scan_interval": "מרווח עדכון"
+        },
+        "data_description": {
+          "scan_interval": "באיזו תדירות ההתקן נקרא."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "מחובר"
+      },
+      "port_link": {
+        "name": "{port} קישור"
+      }
+    },
+    "sensor": {
+      "port_rx": {
+        "name": "{port} נכנס"
+      },
+      "port_speed": {
+        "name": "{port} מהירות קישור"
+      },
+      "port_tx": {
+        "name": "{port} יוצא"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_auth": {
+      "message": "ההתקן דחה את פרטי ההתחברות של SNMP."
+    },
+    "update_failed": {
+      "message": "לא ניתן לקרוא מההתקן: {error}"
+    },
+    "wrong_device": {
+      "message": "התקן אחר עונה בכתובת הזו."
+    }
+  },
+  "selector": {
+    "snmp_version": {
+      "options": {
+        "1": "v1",
+        "2c": "v2c",
+        "3": "v3 (מומלץ)"
+      }
+    },
+    "auth_protocol": {
+      "options": {
+        "none": "ללא",
+        "md5": "MD5",
+        "sha": "SHA-1",
+        "sha256": "SHA-256",
+        "sha512": "SHA-512"
+      }
+    },
+    "priv_protocol": {
+      "options": {
+        "none": "ללא",
+        "des": "DES",
+        "aes": "AES-128",
+        "aes256": "AES-256"
+      }
+    }
+  }
+}

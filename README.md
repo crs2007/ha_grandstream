@@ -1,0 +1,124 @@
+# Grandstream Networking for Home Assistant
+
+Monitor Grandstream GWN routers, switches and access points from Home Assistant, directly over your own network. No GWN Manager, cloud account or controller is needed.
+
+> **Early beta.** The integration has been tested against a real SNMP service and simulated devices, but **not yet on Grandstream hardware**. Reports from real devices are very welcome: see [Help to add your device](#help-to-add-your-device).
+
+> **Safe by design.** It only reads. It has no code that changes a setting on your device.
+
+[![HACS][hacs-badge]][hacs-url]
+[![Tests][tests-badge]][tests-url]
+[![Validate][validate-badge]][validate-url]
+[![License: MIT][license-badge]](LICENSE)
+
+[hacs-badge]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
+[hacs-url]: https://hacs.xyz
+[tests-badge]: https://github.com/crs2007/ha_grandstream/actions/workflows/tests.yml/badge.svg
+[tests-url]: https://github.com/crs2007/ha_grandstream/actions/workflows/tests.yml
+[validate-badge]: https://github.com/crs2007/ha_grandstream/actions/workflows/validate.yml/badge.svg
+[validate-url]: https://github.com/crs2007/ha_grandstream/actions/workflows/validate.yml
+[license-badge]: https://img.shields.io/badge/License-MIT-yellow.svg
+
+## Supported devices
+
+| Family | Models | State |
+|---|---|---|
+| Routers | GWN7001, GWN7002, GWN7003 | Expected to work, not tested |
+| Managed switches | GWN780x, 781x, 782x, 783x | Expected to work, not tested |
+| Managed-lite switches | GWN771x, 772x | Expected to work, not tested |
+| Access points | GWN76xx with SNMP | Expected to work, not tested |
+| Unmanaged switches | GWN7700, 7701, 7702 | Not possible: they have no management interface |
+
+"Expected" means that Grandstream documents SNMP for the family. Details are in [docs/devices.md](docs/devices.md).
+
+## Installation
+
+You need Home Assistant 2026.10.4 or newer.
+
+**With HACS**
+
+1. Open HACS, then the three-dot menu, then **Custom repositories**.
+2. Add `https://github.com/crs2007/ha_grandstream` with type **Integration**.
+3. Download **Grandstream Networking**. While only beta versions exist, turn on pre-releases for it.
+4. Restart Home Assistant.
+
+**By hand:** copy `custom_components/grandstream` into the `custom_components` folder of your configuration and restart.
+
+## Setup
+
+1. Turn on SNMP on the device: see [docs/snmp-setup.md](docs/snmp-setup.md).
+2. In Home Assistant, open **Settings → Devices & services → Add integration** and choose **Grandstream Networking**.
+3. Enter the address and the SNMP version, then the read community (v1, v2c) or the user and keys (v3).
+
+Add each router, switch and access point separately. If its address changes later, Home Assistant can follow it when it sees the device's DHCP request.
+
+The only option is the update interval: 15 to 600 seconds, 30 by default.
+
+## Entities
+
+| Entity | Created | Notes |
+|---|---|---|
+| Online | Enabled | Off when the device stops answering |
+| Uptime | Enabled | Start time of the device |
+| Link, per interface | Enabled for physical ports | Virtual interfaces are created disabled |
+| Link speed, received, sent, per interface | Disabled | Enable the ones you need on the device page |
+
+Received and sent need two readings, so they are unknown for the first interval after a start.
+
+## Dashboard example
+
+Standard cards are enough. Replace the entity names with yours:
+
+```yaml
+type: grid
+cards:
+  - type: heading
+    heading: Network
+    icon: mdi:router-network
+  - type: tile
+    entity: binary_sensor.my_router_online
+    name: Router
+  - type: tile
+    entity: sensor.my_router_uptime
+    name: Running since
+  - type: tile
+    entity: sensor.my_router_eth0_received
+    name: Download
+    features:
+      - type: trend-graph
+```
+
+## Problems
+
+See [docs/troubleshooting.md](docs/troubleshooting.md).
+
+## Privacy
+
+- The integration talks only to the address you enter.
+- Diagnostics leave out the address, community, user, keys, MAC, device name and serial number.
+- SNMP v1 and v2c are unencrypted. Use v3 where the device offers it, and never open SNMP to the internet.
+
+## Similar projects
+
+| Project | Choose it for |
+|---|---|
+| [grandstream_home](https://github.com/GrandstreamEngineering/grandstream_home) | Grandstream's own integration: door devices and network storage |
+| [ha_gwn_manager](https://github.com/digitalbirdo/ha_gwn_manager) | Networks run by GWN Manager or GWN.Cloud |
+| This project | Direct monitoring without a controller |
+
+## Help to add your device
+
+Run the recorder on a computer with Python 3.12 or newer, from a copy of this repository:
+
+```bash
+pip install pysnmp
+python scripts/probe.py 192.0.2.1 > my-device.txt
+```
+
+It asks for the community, reads the device, and replaces addresses, names and serial numbers. **Read the file before you share it**, then attach it to a [device support issue](https://github.com/crs2007/ha_grandstream/issues/new?template=device_support.yml).
+
+To work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE). Not affiliated with or endorsed by Grandstream Networks, Inc. Grandstream and GWN are names of their owner and are used here only to say what the integration works with.
