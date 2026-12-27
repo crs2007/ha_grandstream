@@ -1,4 +1,5 @@
-blank_issues_enabled: false
+# Blank issues are needed for reports under the code of conduct.
+blank_issues_enabled: true
 contact_links:
   - name: Report a security problem
     url: https://github.com/crs2007/ha_grandstream/security/advisories/new
