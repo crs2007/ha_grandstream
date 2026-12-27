@@ -40,6 +40,7 @@ async def port(tmp_path: Path) -> AsyncGenerator[int]:
         "sysName test-device\n"
         "createUser reader SHA example-key AES example-key2\n"
         "rouser reader authpriv\n"
+        "createUser norights SHA example-key AES example-key2\n"
     )
     assert SNMPD
     process = await asyncio.create_subprocess_exec(SNMPD, "-f", "-Ln", "-C", "-c", str(config))
@@ -78,7 +79,7 @@ async def test_read(port: int, config: dict) -> None:
         assert await reader.scalar(oids.SYS_DESCR) == b"GWN test"
         assert isinstance(await reader.scalar(oids.SYS_OBJECT_ID), str)
         assert isinstance(await reader.scalar(oids.SYS_UPTIME), int)
-        assert await reader.scalar(oids.GS_ROUTER_MODEL) is None
+        assert await reader.scalar(oids.GS_MODEL) is None
         assert await reader.walk("1.3.9") == {}
         load = await reader.walk("1.3.6.1.4.1.2021.10.1")
         assert isinstance(load["6.1"], bytes)  # a decimal number in an Opaque value
@@ -96,9 +97,10 @@ async def test_read(port: int, config: dict) -> None:
     [
         ({**V3, "username": "stranger", "auth_key": "example-key", "priv_key": "example-key2"}, GwnAuthError),
         ({**V3, "auth_key": "wrong-key-1", "priv_key": "example-key2"}, GwnAuthError),
+        ({**V3, "username": "norights", "auth_key": "example-key", "priv_key": "example-key2"}, GwnAuthError),
         ({"version": "2c", "community": "wrong"}, GwnConnectionError),
     ],
-    ids=["unknown user", "wrong key", "wrong community"],
+    ids=["unknown user", "wrong key", "no read rights", "wrong community"],
 )
 async def test_rejected(port: int, config: dict, error: type[Exception], monkeypatch: pytest.MonkeyPatch) -> None:
     """Wrong credentials are told apart where the protocol allows it."""

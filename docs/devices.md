@@ -2,18 +2,34 @@
 
 | Family | SNMP versions in Grandstream's documents | Tested here |
 |---|---|---|
-| GWN7001, 7002, 7003 | v2c, v3 (reported by a third party on GWN7003) | No |
+| GWN7001, 7002, 7003 | v1, v2c, v3 | GWN7003, firmware 1.0.11.63: recorded over v2c on 2026-12-27 |
 | GWN780x, 781x, 782x, 783x | v1, v2c, v3 | No |
-| GWN771x, 772x | v1, v2c | No |
+| GWN771x, 772x | v1, v2c | GWN7711P, firmware 1.0.7.9: recorded over v2c on 2026-12-27 |
 | GWN7600, 7602, 7605, 7610, 7615, 7630 | v1, v2c, v3, read-only, firmware 1.0.19.4 or newer | No |
-| GWN7660 and newer access points | v1, v2c, v3 in the family manual; not confirmed per model | No |
+| GWN7660 and newer access points | v1, v2c, v3 in the family manual; not confirmed per model | GWN7670: recorded over v2c on 2026-12-27 |
 | GWN7700, 7701, 7702 | None | Not possible |
+
+"Recorded" means that the device's SNMP data was read and compared with Grandstream's MIB. The hardware checklist below is still open for every model.
+
+## What the recorded devices report
+
+| Data | GWN7003 | GWN7711P | GWN7670 |
+|---|---|---|---|
+| Model, name, MAC address, firmware | Yes | Yes | Yes |
+| Serial number | Yes | No | Yes |
+| Interfaces, 64-bit counters | Yes, internal ones too | Yes | Yes, internal ones too |
+| CPU and memory | Yes | No | Yes |
+| Clients | Yes, one list | No | Yes, with network and signal |
+| WAN address, link and traffic | Yes, through the default route (see below) | – | – |
+| WAN table of Grandstream's MIB | **No** | – | – |
+| PoE, temperature | No | No | No |
 
 ## What is known to be missing
 
-- **Router ports:** a third party found that GWN700x routers report internal interfaces (VLAN, bridge, WAN) and not their physical ports.
-- **Model, firmware and serial number** come from Grandstream's own SNMP objects. They are not confirmed, so they can be empty.
-- **WAN state, clients, CPU, memory and PoE** are not read yet.
+- **Not read yet:** WAN state, clients, CPU and memory.
+- **WAN state:** the GWN7003 returns nothing for the WAN table of Grandstream's MIB. Its default route names the WAN interface instead (`eth0.4` on the recorded one), whose link, speed and counters are in the standard interface table. Grandstream's "Device IPv4" is the address of that interface. This does not tell whether the internet works behind it, and it is untested with two WANs or PPPoE.
+- **Router and access point interfaces:** the GWN7003 and GWN7670 mark almost all interfaces as physical, including virtual ones, so known internal names are left out. On the GWN7003 the ports appear to be `eth0.1` to `eth0.13`, because each has its own link speed. Which one belongs to which socket is not confirmed.
+- **Access point clients:** on the GWN7670 the columns are one place further than in Grandstream's MIB (January 2026): 1 is a row number, 2 the MAC address, 3 the IP address, and so on.
 
 ## Hardware checklist
 

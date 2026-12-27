@@ -39,6 +39,7 @@ def test_redaction(probe: ModuleType) -> None:
             (f"{GS}.1.3.1.1.0", b"GWN7003"),
             (f"{GS}.1.3.1.3.0", b"C0:74:AD:11:22:33"),
             (f"{GS}.1.3.1.4.0", b"1.0.11.63"),
+            (f"{GS}.1.1.2.4.0", b"1.0.25.30"),
             (f"{GS}.1.3.1.5.0", b"203.0.113.77;198.51.100.4"),
             (f"{GS}.1.3.1.9.0", b"20ABCDEF123456"),
             (f"{GS}.1.1.3.3.1.5.1", b"Smith WiFi"),
@@ -68,6 +69,7 @@ def test_redaction(probe: ModuleType) -> None:
     assert "1.3.6.1.2.1.1.2.0 = OID: 1.3.6.1.4.1.8072.3.2.10" in lines
     assert f"{GS}.1.3.1.1.0 = TEXT: GWN7003" in lines
     assert f"{GS}.1.3.1.4.0 = TEXT: 1.0.11.63" in lines
+    assert f"{GS}.1.1.2.4.0 = TEXT: 1.0.25.30" in lines
     assert f"{GS}.1.1.3.3.1.6.1 = TEXT: -61" in lines
     # A device that puts its address where the firmware belongs is still protected.
     assert "203.0" not in probe.Redactor().value(f"{GS}.1.3.1.4.0", b"203.0.113.77")

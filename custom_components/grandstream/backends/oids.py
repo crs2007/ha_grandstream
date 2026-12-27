@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """SNMP object identifiers.
 
-The standard objects are defined in public RFCs. The Grandstream objects were reported by
-other projects and are NOT yet confirmed on our own devices, so they are always optional.
+The standard objects are defined in public RFCs. The Grandstream objects come from its MIB of
+January 2026 (GWN_SNMP_MIB_2026Jan.zip). Not every device has all of them, so they are optional.
 """
 
 from typing import Final
@@ -19,6 +19,7 @@ HR_SYSTEM_UPTIME: Final = "1.3.6.1.2.1.25.1.1"
 
 # IF-MIB (RFC 2863)
 IF_DESCR: Final = "1.3.6.1.2.1.2.2.1.2"
+IF_TYPE: Final = "1.3.6.1.2.1.2.2.1.3"
 IF_PHYS_ADDRESS: Final = "1.3.6.1.2.1.2.2.1.6"
 IF_OPER_STATUS: Final = "1.3.6.1.2.1.2.2.1.8"
 IF_IN_OCTETS: Final = "1.3.6.1.2.1.2.2.1.10"
@@ -32,10 +33,16 @@ IF_CONNECTOR_PRESENT: Final = "1.3.6.1.2.1.31.1.1.1.17"
 # BRIDGE-MIB (RFC 4188): the address a switch identifies itself with
 DOT1D_BASE_BRIDGE_ADDRESS: Final = "1.3.6.1.2.1.17.1.1"
 
-# Grandstream enterprise subtree (unconfirmed)
+# GRANDSTREAM-GWN-PRODUCTS-MIB: the same for all product families
 GRANDSTREAM: Final = "1.3.6.1.4.1.42397"
-GS_ROUTER_MODEL: Final = "1.3.6.1.4.1.42397.1.3.1.1"
-GS_ROUTER_NAME: Final = "1.3.6.1.4.1.42397.1.3.1.2"
-GS_ROUTER_MAC: Final = "1.3.6.1.4.1.42397.1.3.1.3"
-GS_ROUTER_FIRMWARE: Final = "1.3.6.1.4.1.42397.1.3.1.4"
-GS_ROUTER_SERIAL: Final = "1.3.6.1.4.1.42397.1.3.1.9"
+GS_MODEL: Final = "1.3.6.1.4.1.42397.1.3.1.1"
+GS_NAME: Final = "1.3.6.1.4.1.42397.1.3.1.2"
+GS_MAC: Final = "1.3.6.1.4.1.42397.1.3.1.3"
+GS_FIRMWARE: Final = "1.3.6.1.4.1.42397.1.3.1.4"
+GS_SERIAL: Final = "1.3.6.1.4.1.42397.1.3.1.9"
+
+# GRANDSTREAM-GWN-PRODUCTS-AP-MIB: access points have only the serial number in the common part
+GS_AP_MODEL: Final = "1.3.6.1.4.1.42397.1.1.2.1"
+GS_AP_NAME: Final = "1.3.6.1.4.1.42397.1.1.2.2"
+GS_AP_MAC: Final = "1.3.6.1.4.1.42397.1.1.2.3"
+GS_AP_FIRMWARE: Final = "1.3.6.1.4.1.42397.1.1.2.4"

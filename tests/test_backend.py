@@ -76,6 +76,22 @@ async def test_probe_without_vendor_objects() -> None:
     assert (identity.name, identity.model) == ("example-router", None)
 
 
+async def test_probe_access_point() -> None:
+    """Access points keep their details elsewhere; only the serial number is in the common place."""
+    values = {key: value for key, value in load_walk("router_synthetic.snmp").items() if "42397" not in key}
+    values |= {
+        f"{oids.GS_AP_MODEL}.0": b"GWN7670",
+        f"{oids.GS_AP_NAME}.0": b"Example access point",
+        f"{oids.GS_AP_MAC}.0": b"00:00:5E:00:53:02",
+        f"{oids.GS_AP_FIRMWARE}.0": b"1.0.0.2",
+        f"{oids.GS_SERIAL}.0": b"EXAMPLE0002",
+    }
+    identity = await SnmpBackend(FakeReader(values)).async_probe()
+    assert identity.mac == "00:00:5e:00:53:02"
+    assert (identity.name, identity.model) == ("Example access point", "GWN7670")
+    assert (identity.firmware, identity.serial) == ("1.0.0.2", "EXAMPLE0002")
+
+
 async def test_probe_prefers_bridge_address() -> None:
     """Switches identify themselves with their bridge address."""
     values = {key: value for key, value in load_walk("router_synthetic.snmp").items() if "42397" not in key}
@@ -106,6 +122,39 @@ async def test_status() -> None:
     assert (eth0.physical, eth0.link, eth0.speed_mbps) == (True, True, 1000)
     assert (eth0.rx_bytes, eth0.tx_bytes, eth0.counter_bits) == (1000000, 2000000, 64)
     assert (status.ports["br-lan"].physical, status.ports["br-lan"].link) == (False, False)
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "connector", "expected"),
+    [
+        ("eth0", 6, 1, True),
+        ("eth0.4", 6, 1, True),  # GWN7003: has its own link speed
+        ("GE 1", 6, None, True),  # GWN7711P: does not report connectors
+        ("GE 1", 117, None, True),
+        ("eth0", 6, 2, False),
+        ("eth0", None, 1, False),
+        ("Vlan 1", 53, None, False),
+        ("lo", 24, 2, False),
+        ("tunl0", 131, 1, False),
+        ("wifi0", 1, 1, False),
+        *(
+            (name, 6, 1, False)
+            for name in (
+                *("ae_wan", "br-lan", "br-lan.80", "dummy0", "erspan0", "gretap0", "ifb0", "lan_int2_if", "nas10"),
+                *("ath0", "bond0", "br-lan0_zone0", "mld-wifi0", "mld0", "ovs-system", "wan_int2_if"),
+            )
+        ),
+    ],
+)
+async def test_physical_ports(name: str, kind: int | None, connector: int | None, expected: bool) -> None:
+    """Routers and access points claim a connector for internal interfaces; switches never report one."""
+    values = {f"{oids.IF_DESCR}.1": name.encode(), f"{oids.IF_OPER_STATUS}.1": 1}
+    if kind is not None:
+        values[f"{oids.IF_TYPE}.1"] = kind
+    if connector is not None:
+        values[f"{oids.IF_CONNECTOR_PRESENT}.1"] = connector
+    status = await SnmpBackend(FakeReader(values)).async_get_status()
+    assert status.ports[name].physical is expected
 
 
 async def test_status_of_simple_device() -> None:

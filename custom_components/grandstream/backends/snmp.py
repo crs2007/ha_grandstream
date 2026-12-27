@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any, Protocol
 
 from pysnmp.hlapi.v3arch.asyncio import (
@@ -67,6 +68,14 @@ _AUTH_ERRORS = (
     errind.WrongDigest,
 )
 _NO_SUCH_NAME = 2  # SNMP v1: the end of the device's data
+_ACCESS_DENIED = (6, 16)  # noAccess, authorizationError: valid credentials without read rights
+
+_ETHERNET = (6, 117)  # ethernetCsmacd, and gigabitEthernet of older devices
+# Routers and access points say that nearly every interface is Ethernet and has a connector,
+# so the names that Linux and Grandstream give to internal interfaces are left out here.
+_INTERNAL = re.compile(
+    r"ae_|ath|bond|br-|dummy|erspan|gre|ifb|ip6|ip_vti|lan_int|lo$|miireg|mld|nas|ovs-|sit|soc|tun|wan_int|wifi"
+)
 
 # Octet strings stay bytes: only the reader of an object knows if it is text or an address.
 type SnmpValue = int | bytes | str
@@ -166,10 +175,14 @@ class PysnmpReader:
             if isinstance(error, _AUTH_ERRORS):
                 raise GwnAuthError(str(error))
             raise GwnConnectionError(str(error))
-        if int(status) == _NO_SUCH_NAME or not binds:
+        if int(status) == _NO_SUCH_NAME:
             return None
+        if int(status) in _ACCESS_DENIED:
+            raise GwnAuthError(f"The device refuses to share its data: {status.prettyPrint()}")
         if status:
             raise GwnConnectionError(f"SNMP error: {status.prettyPrint()}")
+        if not binds:
+            return None
         name, value = binds[0]
         if isinstance(value, rfc1905.EndOfMibView | rfc1905.NoSuchObject | rfc1905.NoSuchInstance):
             return None
@@ -224,6 +237,11 @@ def _number(value: SnmpValue | None) -> int | None:
     return value if isinstance(value, int) else None
 
 
+def _is_physical(name: str, kind: SnmpValue | None, connector: SnmpValue | None) -> bool:
+    """Return True for a network port. Switches do not report whether there is a connector."""
+    return kind in _ETHERNET and connector in (1, None) and not _INTERNAL.match(name)
+
+
 class SnmpBackend(GwnBackend):
     """Reads routers, switches and access points over SNMP."""
 
@@ -246,14 +264,20 @@ class SnmpBackend(GwnBackend):
             raise GwnUnsupportedError("The device reports no MAC address")
         return DeviceIdentity(
             mac=mac,
-            name=text(await self._reader.scalar(oids.GS_ROUTER_NAME)) or text(await self._reader.scalar(oids.SYS_NAME)),
-            model=text(await self._reader.scalar(oids.GS_ROUTER_MODEL)),
-            firmware=text(await self._reader.scalar(oids.GS_ROUTER_FIRMWARE)),
-            serial=text(await self._reader.scalar(oids.GS_ROUTER_SERIAL)),
+            name=await self._first_text(oids.GS_NAME, oids.GS_AP_NAME, oids.SYS_NAME),
+            model=await self._first_text(oids.GS_MODEL, oids.GS_AP_MODEL),
+            firmware=await self._first_text(oids.GS_FIRMWARE, oids.GS_AP_FIRMWARE),
+            serial=await self._first_text(oids.GS_SERIAL),
         )
 
+    async def _first_text(self, *candidates: str) -> str | None:
+        for oid in candidates:
+            if found := text(await self._reader.scalar(oid)):
+                return found
+        return None
+
     async def _read_mac(self) -> str | None:
-        for oid in (oids.GS_ROUTER_MAC, oids.DOT1D_BASE_BRIDGE_ADDRESS):
+        for oid in (oids.GS_MAC, oids.GS_AP_MAC, oids.DOT1D_BASE_BRIDGE_ADDRESS):
             if mac := format_mac(await self._reader.scalar(oid)):
                 return mac
         # Lowest factory-assigned address: interface numbers can change, this does not.
@@ -274,6 +298,7 @@ class SnmpBackend(GwnBackend):
         walk = self._reader.walk
         descriptions = await walk(oids.IF_DESCR)
         names = await walk(oids.IF_NAME)
+        types = await walk(oids.IF_TYPE)
         states = await walk(oids.IF_OPER_STATUS)
         speeds = await walk(oids.IF_HIGH_SPEED)
         connectors = await walk(oids.IF_CONNECTOR_PRESENT)
@@ -292,7 +317,7 @@ class SnmpBackend(GwnBackend):
             ports[key] = PortStatus(
                 key=key,
                 name=name,
-                physical=connectors.get(index) == 1,
+                physical=_is_physical(name, types.get(index), connectors.get(index)),
                 link={1: True, 2: False, 6: False, 7: False}.get(_number(state) or 0),
                 speed_mbps=_number(speeds.get(index)),
                 rx_bytes=_number(received.get(index)),

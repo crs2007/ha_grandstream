@@ -111,7 +111,7 @@ See [docs/troubleshooting.md](docs/troubleshooting.md).
 Run the recorder on a computer with Python 3.12 or newer, from a copy of this repository:
 
 ```bash
-pip install pysnmp
+pip install pysnmp cryptography
 python scripts/probe.py 192.0.2.1 > my-device.txt
 ```
 

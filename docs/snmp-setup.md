@@ -2,12 +2,21 @@
 
 Menu names differ by model and firmware, so look for a page or section called **SNMP** in the web interface. Networks run by GWN Manager or GWN.Cloud may have to change it there.
 
+| Device | Where |
+|---|---|
+| Router | Maintenance > SNMP |
+| Switch | Maintenance > SNMP > Global Settings |
+| Access point | Service > SNMP |
+| GWN.Cloud | Settings > System > SNMP |
+
 ## With SNMP v3 (recommended)
 
 1. Turn on SNMP and add a v3 user with **read-only** access.
 2. Choose authentication and encryption. Prefer SHA over MD5 and AES over DES.
 3. Set two different keys of at least 8 characters.
 4. Enter the same values in Home Assistant.
+
+On GWN700x routers, the user also needs an enabled **group** of version SNMPv3 (tab Group Management). Without it, the router accepts the user but refuses to share its data.
 
 ## With SNMP v2c or v1
 

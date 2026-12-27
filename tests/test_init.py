@@ -98,7 +98,7 @@ async def test_device_offline(hass: HomeAssistant, router: FakeReader, entry: Mo
 async def test_new_and_missing_interface(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
     """An interface that appears later gets entities; one that disappears is unavailable."""
     await _setup(hass, entry)
-    for oid, value in ((oids.IF_NAME, b"eth1"), (oids.IF_OPER_STATUS, 2), (oids.IF_CONNECTOR_PRESENT, 1)):
+    for oid, value in ((oids.IF_NAME, b"eth1"), (oids.IF_TYPE, 6), (oids.IF_OPER_STATUS, 2)):
         router.values[f"{oid}.3"] = value
     del router.values[f"{oids.IF_OPER_STATUS}.2"]
     await entry.runtime_data.async_refresh()
@@ -125,7 +125,7 @@ async def test_rejected_credentials(hass: HomeAssistant, router: FakeReader, ent
 
 async def test_other_device_at_address(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
     """Values of another device are never shown under the wrong name."""
-    router.values[f"{oids.GS_ROUTER_MAC}.0"] = b"00:00:5E:00:53:99"
+    router.values[f"{oids.GS_MAC}.0"] = b"00:00:5E:00:53:99"
     await _setup(hass, entry)
     assert entry.state is ConfigEntryState.SETUP_RETRY
 

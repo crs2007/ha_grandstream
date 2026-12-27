@@ -141,7 +141,7 @@ async def test_reconfigure(hass: HomeAssistant, router: FakeReader, entry: MockC
 async def test_reconfigure_other_device(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
     """An entry can't be pointed at another device."""
     entry.add_to_hass(hass)
-    router.values[f"{oids.GS_ROUTER_MAC}.0"] = b"00:00:5E:00:53:99"
+    router.values[f"{oids.GS_MAC}.0"] = b"00:00:5E:00:53:99"
     result = await _send(hass, await entry.start_reconfigure_flow(hass), HOST)
     result = await _send(hass, result, COMMUNITY)
     assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "wrong_device")

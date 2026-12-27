@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Record what a device offers over SNMP, with private data replaced.
 
-Needs only Python 3.12+ and "pip install pysnmp". It reads and never writes to the device.
+Needs only Python 3.12+ and "pip install pysnmp cryptography". It reads and never writes to the device.
 
     python scripts/probe.py 192.0.2.1 > my-device.txt
 
@@ -44,7 +44,8 @@ SUBTREES = {
 
 # Only text of these objects is kept. All other text is replaced, so that an unknown object
 # that holds a password or a name can't slip through.
-KEEP_TEXT = (oids.IF_DESCR, oids.IF_NAME, oids.GS_ROUTER_MODEL, oids.GS_ROUTER_FIRMWARE)
+KEEP_FIRMWARE = (oids.GS_FIRMWARE, oids.GS_AP_FIRMWARE)
+KEEP_TEXT = (oids.IF_DESCR, oids.IF_NAME, oids.GS_MODEL, oids.GS_AP_MODEL, *KEEP_FIRMWARE)
 _HARMLESS = re.compile(r"-?\d{1,5}(\.\d{1,3})?\s?(%|dBm|GHz|MHz|Mbps)?", re.IGNORECASE)
 # Looks like an IP address. Grandstream numbers start with 1; anything else is masked.
 _FIRMWARE = re.compile(r"1(\.\d{1,3}){3}")
@@ -104,7 +105,7 @@ class Redactor:
         if not value:
             return "TEXT: "
         text = value.rstrip(b"\x00").decode("utf-8", "replace")
-        if oid == f"{oids.GS_ROUTER_FIRMWARE}.0" and _FIRMWARE.fullmatch(text):
+        if oid.removesuffix(".0") in KEEP_FIRMWARE and _FIRMWARE.fullmatch(text):
             return f"TEXT: {text}"
         if any(oid.startswith(f"{kept}.") for kept in KEEP_TEXT) and text.isprintable():
             return f"TEXT: {self._clean(text)}"
