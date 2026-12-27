@@ -6,7 +6,7 @@
 | GWN780x, 781x, 782x, 783x | v1, v2c, v3 | No |
 | GWN771x, 772x | v1, v2c | GWN7711P, firmware 1.0.7.9: recorded over v2c on 2026-12-27 |
 | GWN7600, 7602, 7605, 7610, 7615, 7630 | v1, v2c, v3, read-only, firmware 1.0.19.4 or newer | No |
-| GWN7660 and newer access points | v1, v2c, v3 in the family manual; not confirmed per model | GWN7670: recorded over v2c on 2026-12-27 |
+| GWN7660 and newer access points | v1, v2c, v3 in the family manual; not confirmed per model | GWN7670, firmware 1.0.29.7: recorded over v2c and v3 on 2026-12-27 |
 | GWN7700, 7701, 7702 | None | Not possible |
 
 "Recorded" means that the device's SNMP data was read and compared with Grandstream's MIB. The hardware checklist below is still open for every model.
