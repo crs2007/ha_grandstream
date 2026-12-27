@@ -16,7 +16,12 @@ Menu names differ by model and firmware, so look for a page or section called **
 3. Set two different keys of at least 8 characters.
 4. Enter the same values in Home Assistant.
 
-On GWN700x routers, the user also needs an enabled **group** of version SNMPv3 (tab Group Management). Without it, the router accepts the user but refuses to share its data.
+On GWN700x routers:
+
+- The user belongs to a **group** of version SNMPv3 (tab Group Management). Keep both enabled.
+- Check the user's **Allowed Source IP**. The type *IP Address* allows only that one address, so a network address such as `192.168.1.0` allows no one. Enter the address of Home Assistant, or choose *IP Subnet* and enter the network with its prefix length, such as `192.168.1.0/24`.
+
+If the source is not allowed, the router accepts the user and keys but refuses to share its data (`authorizationError`).
 
 ## With SNMP v2c or v1
 
