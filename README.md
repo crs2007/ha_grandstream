@@ -48,7 +48,7 @@ You need Home Assistant 2026.10.4 or newer.
 
 1. Turn on SNMP on the device: see [docs/snmp-setup.md](docs/snmp-setup.md).
 2. In Home Assistant, open **Settings → Devices & services → Add integration** and choose **Grandstream Networking**.
-3. Enter the address and the SNMP version, then the read community (v1, v2c) or the user and keys (v3).
+3. Enter the address and choose how to sign in: with the read community (v1, v2c), or with a user and keys (v3). With a community, v2c is tried first, then v1.
 
 Add each router, switch and access point separately. If its address changes later, Home Assistant can follow it when it sees the device's DHCP request.
 

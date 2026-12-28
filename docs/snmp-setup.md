@@ -14,7 +14,7 @@ Menu names differ by model and firmware, so look for a page or section called **
 1. Turn on SNMP and add a v3 user with **read-only** access, if the device offers the choice.
 2. Choose authentication and encryption. Prefer SHA over MD5 and AES over DES.
 3. Set two different keys of at least 8 characters.
-4. Enter the same values in Home Assistant.
+4. In Home Assistant, choose **User and keys** and enter the same values.
 
 On GWN700x routers:
 
@@ -29,6 +29,7 @@ If the source is not allowed, the router accepts the user and keys but refuses t
 1. Turn on SNMP and set a **read** community that is hard to guess. Never keep `public`.
 2. If there is a write community, change or clear it. This integration needs it only to turn ports on and off.
 3. If the device can limit SNMP to certain addresses, allow only Home Assistant.
+4. In Home Assistant, choose **Community** and enter the read community. The version is found automatically: v2c is tried first, then v1.
 
 v1 and v2c send the community and all values unencrypted. Use them only on a network you trust.
 

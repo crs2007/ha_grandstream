@@ -17,11 +17,14 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError
+from custom_components.grandstream.backends.snmp import SnmpConfig
 from custom_components.grandstream.const import DOMAIN
 
 from .conftest import ENTRY_DATA, MAC, FakeReader
 
-HOST = {"host": "192.0.2.1", "port": 161, "snmp_version": "2c"}
+ADDRESS = {"host": "192.0.2.1", "port": 161}
+HOST = {**ADDRESS, "sign_in": "community"}
+HOST_V3 = {**ADDRESS, "sign_in": "user"}
 COMMUNITY = {"community": "example-secret"}
 USER = {
     "username": "reader",
@@ -54,13 +57,49 @@ async def test_community(hass: HomeAssistant, router: FakeReader) -> None:
     assert result["data"] == ENTRY_DATA
 
 
+async def test_community_falls_back_to_v1(hass: HomeAssistant, router: FakeReader) -> None:
+    """A device that is silent on v2c is tried with v1, and that version is saved."""
+    silent = FakeReader({})
+    silent.error = GwnConnectionError("x")
+    versions = []
+
+    def reader(config: SnmpConfig) -> FakeReader:
+        versions.append(config.version)
+        return silent if config.version == "2c" else router
+
+    with patch("custom_components.grandstream.coordinator.PysnmpReader", side_effect=reader):
+        result = await _send(hass, await _start(hass, HOST), COMMUNITY)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {**ENTRY_DATA, "snmp_version": "1"}
+    assert versions[:2] == ["2c", "1"]
+    assert silent.closed == 1
+
+
+async def test_v3_is_tried_once(hass: HomeAssistant, router: FakeReader) -> None:
+    """A user and keys only work with v3, so nothing else is tried."""
+    router.error = GwnConnectionError("x")
+    result = await _send(hass, await _start(hass, HOST_V3), USER)
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert router.closed == 1
+
+
+@pytest.mark.parametrize(("version", "method"), [("1", "community"), ("2c", "community"), ("3", "user")])
+async def test_reconfigure_suggests_sign_in(hass: HomeAssistant, router: FakeReader, version: str, method: str) -> None:
+    """Changing a device starts with the way it signs in now."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, data={**ADDRESS, "snmp_version": version})
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    suggested = {str(key): (key.description or {}).get("suggested_value") for key in result["data_schema"].schema}
+    assert suggested["sign_in"] == method
+
+
 async def test_v3(hass: HomeAssistant, router: FakeReader) -> None:
     """SNMP v3 needs a user."""
-    result = await _start(hass, {**HOST, "snmp_version": "3"})
+    result = await _start(hass, HOST_V3)
     assert result["step_id"] == "credentials"
     result = await _send(hass, result, USER)
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"] == {**HOST, "snmp_version": "3", **USER}
+    assert result["data"] == {**ADDRESS, "snmp_version": "3", **USER}
 
 
 @pytest.mark.parametrize(
@@ -75,25 +114,27 @@ async def test_v3_checks(
     hass: HomeAssistant, router: FakeReader, change: dict[str, str], errors: dict[str, str]
 ) -> None:
     """Impossible settings are explained before the device is asked."""
-    result = await _start(hass, {**HOST, "snmp_version": "3"})
+    result = await _start(hass, HOST_V3)
     result = await _send(hass, result, {**USER, **change})
     assert result["errors"] == errors
 
 
 @pytest.mark.parametrize(
-    ("error", "message"),
+    ("error", "message", "attempts"),
     [
-        (GwnConnectionError("x"), "cannot_connect_community"),
-        (GwnAuthError("x"), "invalid_auth"),
-        (RuntimeError("x"), "unknown"),
+        (GwnConnectionError("x"), "cannot_connect_community", 2),
+        (GwnAuthError("x"), "invalid_auth", 1),
+        (RuntimeError("x"), "unknown", 1),
     ],
 )
-async def test_errors_can_be_corrected(hass: HomeAssistant, router: FakeReader, error: Exception, message: str) -> None:
+async def test_errors_can_be_corrected(
+    hass: HomeAssistant, router: FakeReader, error: Exception, message: str, attempts: int
+) -> None:
     """The form stays open after an error and works afterwards."""
     router.error = error  # type: ignore[assignment]
     result = await _send(hass, await _start(hass, HOST), COMMUNITY)
     assert result["errors"] == {"base": message}
-    assert router.closed == 1
+    assert router.closed == attempts  # only silence is worth trying the other version
     router.error = None
     result = await _send(hass, result, COMMUNITY)
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -116,7 +157,7 @@ async def test_already_configured(hass: HomeAssistant, router: FakeReader, entry
 
 async def test_reauth(hass: HomeAssistant, router: FakeReader) -> None:
     """New keys replace the old ones, which are never shown."""
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, data={**HOST, "snmp_version": "3", **USER})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, data={**ADDRESS, "snmp_version": "3", **USER})
     entry.add_to_hass(hass)
     result = await entry.start_reauth_flow(hass)
     assert result["step_id"] == "credentials"
@@ -130,10 +171,10 @@ async def test_reauth(hass: HomeAssistant, router: FakeReader) -> None:
 
 
 async def test_reconfigure(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
-    """Address and version can change, and the old secret is removed."""
+    """Address and sign-in can change, and the old secret is removed."""
     entry.add_to_hass(hass)
     result = await entry.start_reconfigure_flow(hass)
-    result = await _send(hass, result, {"host": "192.0.2.5", "port": 1161, "snmp_version": "3"})
+    result = await _send(hass, result, {"host": "192.0.2.5", "port": 1161, "sign_in": "user"})
     result = await _send(hass, result, USER)
     assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
     assert entry.data == {"host": "192.0.2.5", "port": 1161, "snmp_version": "3", **USER}

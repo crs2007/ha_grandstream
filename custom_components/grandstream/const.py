@@ -14,6 +14,7 @@ CONF_COMMUNITY: Final = "community"
 CONF_CONTROLLED_PORTS: Final = "controlled_ports"
 CONF_PRIV_KEY: Final = "priv_key"
 CONF_PRIV_PROTOCOL: Final = "priv_protocol"
+CONF_SIGN_IN: Final = "sign_in"
 CONF_SNMP_VERSION: Final = "snmp_version"
 
 DEFAULT_PORT: Final = 161

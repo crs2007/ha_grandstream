@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- Setup asks how to sign in, with a community or with a user and keys, instead of for the SNMP version. With a community, v2c is tried first, then v1. Existing devices keep working.
 - Only network ports get entities. Those of virtual interfaces are removed, and `eth0`, `eth0.6` and `eth0.7` of the GWN7003 no longer count as ports, but its second SFP socket does.
 - A port's link is named after the port (`GE 1`, and `Port 4` with the socket number on a GWN7003), has an icon for its socket (RJ45 or SFP), and is listed apart from the diagnostic values.
 

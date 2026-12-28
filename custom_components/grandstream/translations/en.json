@@ -7,12 +7,12 @@
         "data": {
           "host": "Host",
           "port": "Port",
-          "snmp_version": "SNMP version"
+          "sign_in": "Sign in with"
         },
         "data_description": {
           "host": "IP address or host name of the device.",
           "port": "SNMP port, normally 161.",
-          "snmp_version": "Choose v3 if the device offers it: v1 and v2c send everything unencrypted."
+          "sign_in": "Choose user and keys if the device offers SNMP v3: with a community, everything is sent unencrypted."
         }
       },
       "reconfigure": {
@@ -20,12 +20,12 @@
         "data": {
           "host": "Host",
           "port": "Port",
-          "snmp_version": "SNMP version"
+          "sign_in": "Sign in with"
         },
         "data_description": {
           "host": "IP address or host name of the device.",
           "port": "SNMP port, normally 161.",
-          "snmp_version": "Choose v3 if the device offers it: v1 and v2c send everything unencrypted."
+          "sign_in": "Choose user and keys if the device offers SNMP v3: with a community, everything is sent unencrypted."
         }
       },
       "community": {
@@ -139,11 +139,10 @@
     }
   },
   "selector": {
-    "snmp_version": {
+    "sign_in": {
       "options": {
-        "1": "v1",
-        "2c": "v2c",
-        "3": "v3 (recommended)"
+        "community": "Community (v1 or v2c)",
+        "user": "User and keys (v3, recommended)"
       }
     },
     "auth_protocol": {

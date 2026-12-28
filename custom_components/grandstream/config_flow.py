@@ -43,6 +43,7 @@ from .const import (
     CONF_CONTROLLED_PORTS,
     CONF_PRIV_KEY,
     CONF_PRIV_PROTOCOL,
+    CONF_SIGN_IN,
     CONF_SNMP_VERSION,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL,
@@ -54,6 +55,10 @@ from .const import (
 from .coordinator import async_create_backend
 
 _LOGGER = logging.getLogger(__name__)
+
+# Newest first: only v2c has the 64-bit counters.
+_COMMUNITY_VERSIONS = ("2c", "1")
+_USER_VERSIONS = ("3",)
 
 _SECRET = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
@@ -68,7 +73,7 @@ HOST_SCHEMA = vol.Schema(
         vol.Required(CONF_PORT, default=DEFAULT_PORT): NumberSelector(
             NumberSelectorConfig(min=1, max=65535, mode=NumberSelectorMode.BOX)
         ),
-        vol.Required(CONF_SNMP_VERSION, default="2c"): _select(["1", "2c", "3"], "snmp_version"),
+        vol.Required(CONF_SIGN_IN, default="community"): _select(["community", "user"], "sign_in"),
     }
 )
 COMMUNITY_SCHEMA = vol.Schema({vol.Required(CONF_COMMUNITY): _SECRET})
@@ -92,6 +97,11 @@ def _check_keys(user_input: Mapping[str, Any]) -> dict[str, str]:
     if user_input[CONF_PRIV_PROTOCOL] != "none" and user_input[CONF_AUTH_PROTOCOL] == "none":
         errors[CONF_PRIV_PROTOCOL] = "privacy_needs_auth"
     return errors
+
+
+def _sign_in_method(data: Mapping[str, Any]) -> str:
+    """Return the sign-in choice that belongs to stored entry data."""
+    return "user" if data[CONF_SNMP_VERSION] == "3" else "community"
 
 
 class GrandstreamConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -119,15 +129,22 @@ class GrandstreamConfigFlow(ConfigFlow, domain=DOMAIN):
         """Change address or sign-in of a device."""
         if user_input is not None:
             return await self._async_host_entered(user_input)
+        stored = self._get_reconfigure_entry().data
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(HOST_SCHEMA, self._get_reconfigure_entry().data),
+            data_schema=self.add_suggested_values_to_schema(
+                HOST_SCHEMA, {**stored, CONF_SIGN_IN: _sign_in_method(stored)}
+            ),
         )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         """Ask for new credentials after the device rejected the old ones."""
         return await self._async_host_entered(
-            {key: entry_data[key] for key in (CONF_HOST, CONF_PORT, CONF_SNMP_VERSION)}
+            {
+                CONF_HOST: entry_data[CONF_HOST],
+                CONF_PORT: entry_data[CONF_PORT],
+                CONF_SIGN_IN: _sign_in_method(entry_data),
+            }
         )
 
     async def async_step_dhcp(self, discovery_info: DhcpServiceInfo) -> ConfigFlowResult:
@@ -138,29 +155,38 @@ class GrandstreamConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_abort(reason="not_supported")
 
     async def _async_host_entered(self, user_input: dict[str, Any]) -> ConfigFlowResult:
-        self._data = {**user_input, CONF_PORT: int(user_input[CONF_PORT])}
-        if self._data[CONF_SNMP_VERSION] == "3":
+        self._data = {CONF_HOST: user_input[CONF_HOST], CONF_PORT: int(user_input[CONF_PORT])}
+        if user_input[CONF_SIGN_IN] == "user":
             return await self.async_step_credentials()
         return await self.async_step_community()
 
     async def async_step_community(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the community (SNMP v1 and v2c)."""
-        return await self._async_sign_in("community", COMMUNITY_SCHEMA, user_input, {})
+        return await self._async_sign_in("community", COMMUNITY_SCHEMA, _COMMUNITY_VERSIONS, user_input, {})
 
     async def async_step_credentials(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the user (SNMP v3)."""
         errors = {} if user_input is None else _check_keys(user_input)
-        return await self._async_sign_in("credentials", USER_SCHEMA, user_input, errors)
+        return await self._async_sign_in("credentials", USER_SCHEMA, _USER_VERSIONS, user_input, errors)
 
     async def _async_sign_in(
-        self, step_id: str, schema: vol.Schema, user_input: dict[str, Any] | None, errors: dict[str, str]
+        self,
+        step_id: str,
+        schema: vol.Schema,
+        versions: tuple[str, ...],
+        user_input: dict[str, Any] | None,
+        errors: dict[str, str],
     ) -> ConfigFlowResult:
+        """Show the form, or sign in with the first SNMP version that the device answers."""
         if user_input is not None and not errors:
-            data = {**self._data, **user_input}
-            identity, error = await self._async_try(data)
-            if identity is not None:
-                return await self._async_finish(identity, data)
-            errors = {"base": error}
+            for version in versions:
+                data = {**self._data, CONF_SNMP_VERSION: version, **user_input}
+                identity, error = await self._async_try(data)
+                if identity is not None:
+                    return await self._async_finish(identity, data)
+                errors = {"base": error}
+                if error != "cannot_connect_community":  # it answered: another version won't help
+                    break
         return self.async_show_form(
             step_id=step_id,
             data_schema=self.add_suggested_values_to_schema(schema, self._suggested(user_input)),
