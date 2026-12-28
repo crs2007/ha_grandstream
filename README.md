@@ -65,6 +65,8 @@ The only option is the update interval: 15 to 600 seconds, 30 by default.
 
 Virtual interfaces, such as bridges and tunnels, get no entities. If a device does not tell which socket a port is, the entity has the name of the interface, such as `ETH 0`. You can rename the entities.
 
+The icon of a link shows an RJ45 or an SFP socket. Devices do not report the type, so SFP is only recognized on the GWN7003 (sockets 10 and 11) and on ports with "SFP" in their name. All others show RJ45; you can change the icon in the settings of the entity.
+
 Received and sent need two readings, so they are unknown for the first interval after a start.
 
 ## Dashboard example

@@ -10,6 +10,7 @@ from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.icon import async_get_icons
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -17,7 +18,7 @@ from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, PortStatus
 from custom_components.grandstream.const import DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
-from custom_components.grandstream.entity import port_label
+from custom_components.grandstream.entity import is_sfp, port_label
 
 from .conftest import MAC, FakeReader
 
@@ -78,6 +79,38 @@ def test_port_label(name: str, number: int | None, label: str) -> None:
     """Socket numbers win; other names of routers are made readable, those of switches already are."""
     port = PortStatus(name, name, True, True, 1000, 0, 0, 64, number)
     assert port_label(port) == label
+
+
+@pytest.mark.parametrize(
+    ("model", "name", "number", "expected"),
+    [
+        ("GWN7003", "eth0.4", 9, False),
+        ("GWN7003", "eth0.5", 10, True),
+        ("GWN7003", "ae_wan", 11, True),
+        ("GWN7003", "eth0.5", None, False),
+        ("GWN7002", "eth0.5", 10, False),
+        (None, "GE 1", None, False),
+        (None, "SFP 1", None, True),
+    ],
+)
+def test_is_sfp(model: str | None, name: str, number: int | None, expected: bool) -> None:
+    """SFP sockets are known by their number on a router, or by their name."""
+    assert is_sfp(model, PortStatus(name, name, True, True, 1000, 0, 0, 64, number)) is expected
+
+
+async def test_port_icons(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """The link of an SFP socket has its own icon, but is named like any other port."""
+    for oid, value in ((oids.IF_NAME, b"SFP 1"), (oids.IF_TYPE, 6), (oids.IF_OPER_STATUS, 1)):
+        router.values[f"{oid}.3"] = value
+    await _setup(hass, entry)
+    registry = er.async_get(hass)
+    icons = await async_get_icons(hass, "entity", {DOMAIN})
+    found = {}
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.unique_id.endswith("_link"):
+            assert entity.translation_key
+            found[entity.original_name] = icons[DOMAIN]["binary_sensor"][entity.translation_key]["default"]
+    assert found == {"ETH 0": "mdi:ethernet", "SFP 1": "mdi:hdmi-port"}
 
 
 async def test_removes_virtual_interfaces(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:

@@ -17,12 +17,20 @@ from .backends.base import PortStatus
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
 
+# Socket numbers, as on the router's own port page.
+_SFP_SOCKETS = {"GWN7003": (10, 11)}
+
 
 def port_label(port: PortStatus) -> str:
     """Return "Port 4" if the socket is known. Else "eth0" becomes "ETH 0", and "GE 1" stays as it is."""
     if port.number is not None:
         return f"Port {port.number}"
     return re.sub(r"^([a-z]+)(?=\d)", lambda match: f"{match[1].upper()} ", port.key)
+
+
+def is_sfp(model: str | None, port: PortStatus) -> bool:
+    """Return True for an SFP socket. No device tells it directly, so a port that is not known to be one is RJ45."""
+    return "sfp" in port.name.lower() or port.number in _SFP_SOCKETS.get(model or "", ())
 
 
 class GrandstreamEntity(CoordinatorEntity[GrandstreamCoordinator]):

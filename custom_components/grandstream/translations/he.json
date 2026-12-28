@@ -94,6 +94,9 @@
       },
       "port_link": {
         "name": "{port}"
+      },
+      "port_link_sfp": {
+        "name": "{port}"
       }
     },
     "sensor": {
