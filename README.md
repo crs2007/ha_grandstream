@@ -71,7 +71,19 @@ Virtual interfaces, such as bridges and tunnels, get no entities. If a device do
 
 The icon of a link shows an RJ45 or an SFP socket. Devices do not report the type, so SFP is only recognized on the GWN7003 (sockets 10 and 11) and on ports with "SFP" in their name. All others show RJ45. Home Assistant has no SFP icon, so the integration brings its own, `grandstream:sfp`. You can change the icon in the settings of the entity.
 
-On the page of the integration, routers, switches and access points have their own icons. Home Assistant has no setting for this, so the integration loads a small script into the user interface. Reload the page in your browser after installing or updating. If a new Home Assistant version changes that page, the standard icon returns and nothing else is affected.
+On the device page, the icons are colored by state:
+
+| Entity | Green | Amber | Grey | Red |
+|---|---|---|---|---|
+| Link | 1 Gbit/s or faster, or speed unknown | Slower than 1 Gbit/s | No link | |
+| Switch | On | | Off | |
+| Online | Yes | | | No |
+
+The speed is the attribute `link_speed` of the link, in Mbit/s. Cards on a dashboard keep the colors that Home Assistant or you choose for them.
+
+On the page of the integration, routers, switches and access points have their own icons.
+
+Home Assistant has no setting for these colors and device icons, so the integration loads a small script into the user interface. Reload the page in your browser after installing or updating. If a new Home Assistant version changes these pages, the standard look returns and nothing else is affected.
 
 Received and sent need two readings, so they are unknown for the first interval after a start.
 

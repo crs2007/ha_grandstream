@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -69,3 +71,10 @@ class LinkSensor(GrandstreamPortEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         """Return the link state."""
         return self.coordinator.data.ports[self._port_key].link
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the speed in Mbit/s; frontend/device-icons.js colors the icon by it."""
+        port = self.coordinator.data.ports[self._port_key]
+        # Some devices report 0 when they don't know the speed.
+        return {"link_speed": (port.speed_mbps or None) if port.link else None}

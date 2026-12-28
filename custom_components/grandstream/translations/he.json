@@ -97,7 +97,12 @@
         "name": "מחובר"
       },
       "port_link": {
-        "name": "{port}"
+        "name": "{port}",
+        "state_attributes": {
+          "link_speed": {
+            "name": "מהירות חיבור (Mbit/s)"
+          }
+        }
       }
     },
     "sensor": {

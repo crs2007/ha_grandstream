@@ -97,7 +97,12 @@
         "name": "Online"
       },
       "port_link": {
-        "name": "{port}"
+        "name": "{port}",
+        "state_attributes": {
+          "link_speed": {
+            "name": "Link speed (Mbit/s)"
+          }
+        }
       }
     },
     "sensor": {

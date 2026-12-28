@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2027 Sharon (crs2007)
 // SPDX-License-Identifier: MIT
 //
-// Home Assistant draws the same icon for every device on an integration's page, and an
-// integration cannot choose another one. This replaces it for Grandstream devices only.
-// It relies on internals of the page: if they change, the standard icon simply stays.
+// Home Assistant draws the same icon for every device on an integration's page, and the icons
+// of all entities in the same color. An integration cannot change either. This does, for
+// Grandstream devices and entities only: icons by the kind of device, colors by the state.
+// It relies on internals of the page: if they change, the standard look simply stays.
 
 const ROW = "ha-config-entry-device-row";
+const BADGE = "state-badge"; // draws the icon of an entity in a list
 
 // Drawn for this integration, on the 24 x 24 grid of Material Design Icons.
 const ROUTER =
@@ -37,6 +39,15 @@ const iconFor = (device) =>
     ? ICONS.find(([model]) => model.test(device.model ?? ""))?.[1]
     : undefined;
 
+/**
+ * Wait for the user interface. While it starts, it replaces window.customElements, and what was
+ * registered before is lost. This script can be faster, so look at the current registry each time.
+ */
+export const interfaceReady = new Promise((resolve) => {
+  const check = () => (window.customElements.get("home-assistant") ? resolve() : setTimeout(check, 20));
+  check();
+});
+
 const standardIcons = new WeakMap();
 
 const setIcon = (row) => {
@@ -53,11 +64,51 @@ const setIcon = (row) => {
   }
 };
 
-customElements.whenDefined(ROW).then(() => {
-  const row = customElements.get(ROW).prototype;
-  const updated = row.updated;
-  row.updated = function (...args) {
+const GREEN = "var(--green-color)";
+const AMBER = "var(--amber-color)";
+const GREY = "var(--grey-color)";
+const RED = "var(--red-color)";
+
+// By the translation key of the entity. An unused port is normal, so it is grey and not red.
+const COLORS = {
+  online: { on: () => GREEN, off: () => RED },
+  port_enabled: { on: () => GREEN, off: () => GREY },
+  // Without a known speed, a link is just a link.
+  port_link: { on: ({ link_speed: speed }) => (speed && speed < 1000 ? AMBER : GREEN), off: () => GREY },
+};
+
+const colorFor = (state) => {
+  const entity = document.querySelector("home-assistant")?.hass?.entities?.[state?.entity_id];
+  const colors = entity?.platform === "grandstream" ? COLORS[entity.translation_key] : undefined;
+  return colors?.[state.state]?.(state.attributes); // Home Assistant itself colors "unavailable"
+};
+
+const colored = new WeakSet();
+
+const setColor = (badge) => {
+  // Cards on a dashboard choose the color themselves.
+  const chosen = badge.color !== undefined || badge.stateColor !== undefined;
+  const color = chosen ? undefined : colorFor(badge.stateObj);
+  if (color) {
+    badge.style.setProperty("--state-icon-color", color);
+    colored.add(badge);
+  } else if (colored.delete(badge)) {
+    // Now without a color, or reused for another entity.
+    badge.style.removeProperty("--state-icon-color");
+  }
+};
+
+/** Run a function whenever an element of the user interface has drawn itself. */
+const afterUpdate = async (name, callback) => {
+  await interfaceReady;
+  await customElements.whenDefined(name);
+  const element = customElements.get(name).prototype;
+  const updated = element.updated;
+  element.updated = function (...args) {
     updated?.apply(this, args);
-    setIcon(this);
+    callback(this);
   };
-});
+};
+
+afterUpdate(ROW, setIcon);
+afterUpdate(BADGE, setColor);

@@ -137,7 +137,36 @@ async def test_port_icons(hass: HomeAssistant, router: FakeReader, entry: MockCo
     assert icons() == expected | {"ETH 0 enabled": "mdi:ethernet-off"}
 
 
-async def test_device_icons(hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator) -> None:
+@pytest.mark.parametrize(
+    ("link", "speed", "expected"),
+    [(1, 1000, 1000), (1, 100, 100), (1, 0, None), (1, None, None), (2, 1000, None)],
+)
+async def test_link_speed(
+    hass: HomeAssistant,
+    router: FakeReader,
+    entry: MockConfigEntry,
+    link: int,
+    speed: int | None,
+    expected: int | None,
+) -> None:
+    """A link tells its speed, which colors its icon, but only while it is up and the speed is known."""
+    router.values[f"{oids.IF_OPER_STATUS}.2"] = link
+    router.values.pop(f"{oids.IF_HIGH_SPEED}.2", None)
+    if speed is not None:
+        router.values[f"{oids.IF_HIGH_SPEED}.2"] = speed
+    await _setup(hass, entry)
+
+    entity_id = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, f"{MAC}_port_eth0_link")
+    assert entity_id
+    state = hass.states.get(entity_id)
+    assert state
+    assert state.state == ("on" if link == 1 else "off")
+    assert state.attributes["link_speed"] == expected
+
+
+async def test_device_icons(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, router: FakeReader, entry: MockConfigEntry
+) -> None:
     """The user interface is told to load the script with the device icons, and gets it."""
     assert await async_setup_component(hass, "http", {})
     hass.config.components.add("frontend")  # the real one needs a package that is not installed for tests
@@ -152,6 +181,17 @@ async def test_device_icons(hass: HomeAssistant, hass_client_no_auth: ClientSess
     script = await response.text()
     assert f"window.customIcons.{prefix} =" in script
     assert f'name === "{name}"' in script
+    # The colors find entities by their translation key and read the speed of a link.
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"controlled_ports": ["eth0"]})
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    keys = {entity.translation_key for entity in entities if entity.domain != "sensor"}
+    assert keys == {"online", "port_link", "port_enabled"}
+    for key in keys:
+        assert f"  {key}: {{" in script
+    assert "link_speed" in script
 
 
 async def test_removes_virtual_interfaces(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
