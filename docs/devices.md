@@ -9,7 +9,7 @@
 | GWN7660 and newer access points | v1, v2c, v3 in the family manual; not confirmed per model | GWN7670, firmware 1.0.29.7: recorded over v2c and v3 on 2026-12-27 |
 | GWN7700, 7701, 7702 | None | Not possible |
 
-"Recorded" means that the device's SNMP data was read and compared with Grandstream's MIB. The hardware checklist below is still open for every model.
+"Recorded" means that the device's SNMP data was read and compared with Grandstream's MIB. It does not mean that the [hardware checklist](#hardware-checklist) is done.
 
 ## What the recorded devices report
 
@@ -53,3 +53,17 @@ Run this for each model before a stable release, and record model, firmware and 
 5. With SNMP turned off, Online is off and the log has one line. Everything recovers after turning it on.
 6. The device's CPU load does not rise visibly within an hour.
 7. A switch turns off a port with a connected device, the device loses its link, and it comes back after turning the port on. Note whether the setting survives a restart. On a router, the internet port is not offered in the options.
+
+### Results
+
+As of 2026-12-28. "Open" means not checked on the device.
+
+| Check | GWN7003, 1.0.11.63 | GWN7711P, 1.0.7.9 | GWN7670, 1.0.29.7 |
+|---|---|---|---|
+| 1. Setup, MAC address | Open | Open | Open |
+| 2. Uptime | Open | Open | Open |
+| 3. Unplugged cable | Open | Open | Open |
+| 4. Throughput | Open | Open | Open |
+| 5. SNMP turned off | Open | Open | Open |
+| 6. CPU load | Open | Open: reports no CPU load, so only its web page can show it | Open |
+| 7. Port turned off and on | Partly: port without a cable, see above | Open | Open |

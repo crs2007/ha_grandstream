@@ -2,7 +2,7 @@
 
 Monitor Grandstream GWN routers, switches and access points, and turn their ports on and off, from Home Assistant, directly over your own network. No GWN Manager, cloud account or controller is needed.
 
-> **Early beta.** The integration has been tested against a real SNMP service and simulated devices, but **not yet on Grandstream hardware**. Reports from real devices are very welcome: see [Help to add your device](#help-to-add-your-device).
+> **Early beta.** The integration was built from the recorded SNMP data of a GWN7003, a GWN7711P and a GWN7670, and is tested against a real SNMP service and simulated devices. **Most checks on the devices themselves are still open**: see the [hardware checklist](docs/devices.md#hardware-checklist). Reports from real devices are very welcome: see [Help to add your device](#help-to-add-your-device).
 
 > **Safe by design.** It only reads, unless you choose ports to control. Turning those on and off is the only setting it can change.
 
@@ -23,24 +23,26 @@ Monitor Grandstream GWN routers, switches and access points, and turn their port
 
 | Family | Models | State |
 |---|---|---|
-| Routers | GWN7001, GWN7002, GWN7003 | Expected to work, not tested |
+| Routers | GWN7001, GWN7002, GWN7003 | GWN7003: data recorded. Others: expected to work, not tested |
 | Managed switches | GWN780x, 781x, 782x, 783x | Expected to work, not tested |
-| Managed-lite switches | GWN771x, 772x | Expected to work, not tested |
-| Access points | GWN76xx with SNMP | Expected to work, not tested |
+| Managed-lite switches | GWN771x, 772x | GWN7711P: data recorded. Others: expected to work, not tested |
+| Access points | GWN76xx with SNMP | GWN7670: data recorded. Others: expected to work, not tested |
 | Unmanaged switches | GWN7700, 7701, 7702 | Not possible: they have no management interface |
 
-"Expected" means that Grandstream documents SNMP for the family. Details are in [docs/devices.md](docs/devices.md).
+"Data recorded" means that the SNMP data of a real device was read and the integration was adapted to it. "Expected" means that Grandstream documents SNMP for the family. Details are in [docs/devices.md](docs/devices.md).
 
 ## Installation
 
-You need Home Assistant 2026.10.4 or newer.
+You need Home Assistant 2026.10.4 or newer. The installation was tested on 2026.10.4 and 2026.12.3, with simulated devices.
 
-**With HACS**
+**With the Marketplace** (Home Assistant 2026.11 or newer) **or HACS** (older versions)
 
-1. Open HACS, then the three-dot menu, then **Custom repositories**.
+1. Open the Marketplace or HACS, then the three-dot menu, then **Custom repositories**.
 2. Add `https://github.com/crs2007/ha_grandstream` with type **Integration**.
-3. Download **Grandstream Networking**. While only beta versions exist, turn on pre-releases for it.
+3. Open **Grandstream Networking** and install a version. While only beta versions exist, choose the newest one yourself, because otherwise you get the unreleased code: in the Marketplace, with **Install another version** in the three-dot menu; in HACS, in the download window.
 4. Restart Home Assistant.
+
+To be offered later betas, choose **Include pre-releases** in the three-dot menu of the Marketplace. In HACS, turn on the pre-release switch of the repository, which is disabled at first.
 
 **By hand:** copy `custom_components/grandstream` into the `custom_components` folder of your configuration and restart.
 
@@ -102,7 +104,7 @@ This was tried on one port of a GWN7003 and one of a GWN7711P, both without a ca
 
 ## Dashboard cards
 
-The integration brings three cards: **Grandstream router**, **Grandstream switch** and **Grandstream access point**. There is nothing else to install or to add to the dashboard resources.
+The integration brings three cards: **Grandstream router**, **Grandstream switch** and **Grandstream access point**. There is nothing else to install or to add to the dashboard resources. They were tested with recorded and simulated devices, not yet with real ones.
 
 1. Edit a dashboard and choose **Add card**.
 2. Under **By card**, search for `Grandstream`. Under **By entity**, choose any entity of the device and the card is suggested.
