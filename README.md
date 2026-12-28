@@ -71,6 +71,8 @@ Virtual interfaces, such as bridges and tunnels, get no entities. If a device do
 
 The icon of a link shows an RJ45 or an SFP socket. Devices do not report the type, so SFP is only recognized on the GWN7003 (sockets 10 and 11) and on ports with "SFP" in their name. All others show RJ45; you can change the icon in the settings of the entity.
 
+On the page of the integration, routers, switches and access points have their own icons. Home Assistant has no setting for this, so the integration loads a small script into the user interface. Reload the page in your browser after installing or updating. If a new Home Assistant version changes that page, the standard icon returns and nothing else is affected.
+
 Received and sent need two readings, so they are unknown for the first interval after a start.
 
 ## Turn ports on and off

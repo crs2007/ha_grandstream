@@ -4,14 +4,30 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_CONTROLLED_PORTS
+from .const import CONF_CONTROLLED_PORTS, DEVICE_ICONS_URL, DOMAIN
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, async_create_backend
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Give the devices their own icons in the user interface, if there is one."""
+    if "frontend" in hass.config.components:
+        path = Path(__file__).parent / "frontend" / "device-icons.js"
+        await hass.http.async_register_static_paths([StaticPathConfig(DEVICE_ICONS_URL, str(path), False)])
+        add_extra_js_url(hass, DEVICE_ICONS_URL)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> bool:

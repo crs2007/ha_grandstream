@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from unittest.mock import patch
 
+from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -13,12 +15,14 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.icon import async_get_icons
+from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, PortStatus
-from custom_components.grandstream.const import DOMAIN
+from custom_components.grandstream.const import DEVICE_ICONS_URL, DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
 from custom_components.grandstream.entity import is_sfp, port_label
 
@@ -113,6 +117,19 @@ async def test_port_icons(hass: HomeAssistant, router: FakeReader, entry: MockCo
             assert entity.translation_key
             found[entity.original_name] = icons[DOMAIN]["binary_sensor"][entity.translation_key]["default"]
     assert found == {"ETH 0": "mdi:ethernet", "SFP 1": "mdi:hdmi-port"}
+
+
+async def test_device_icons(hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator) -> None:
+    """The user interface is told to load the script with the device icons, and gets it."""
+    assert await async_setup_component(hass, "http", {})
+    hass.config.components.add("frontend")  # the real one needs a package that is not installed for tests
+    hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *_: None, [])
+    assert await async_setup_component(hass, DOMAIN, {})
+    assert DEVICE_ICONS_URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+
+    response = await (await hass_client_no_auth()).get(DEVICE_ICONS_URL)
+    assert response.status == HTTPStatus.OK
+    assert "javascript" in response.headers["Content-Type"]
 
 
 async def test_removes_virtual_interfaces(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:

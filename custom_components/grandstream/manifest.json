@@ -1,6 +1,7 @@
 {
   "domain": "grandstream",
   "name": "Grandstream Networking",
+  "after_dependencies": ["frontend", "http"],
   "categories": ["computers_network.monitoring", "presence_location.network_presence"],
   "codeowners": ["@crs2007"],
   "config_flow": true,
