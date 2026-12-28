@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Switches that turn ports on and off, for ports chosen in the options. None is chosen by default, and the port with the internet connection of a router is not turned off. They have the icon of their socket, RJ45 or SFP. Needs SNMP write access; devices with a separate write community, such as the GWN7711P, can be given both.
 - Routers, switches and access points have their own icons on the page of the integration.
 - The icons of links, port switches and Online are colored by state on the device page. A link is green, amber below 1 Gbit/s, and grey when disconnected; its speed is the new attribute `link_speed`.
+- Dashboard cards for routers, switches and access points. They show the ports with their lights, speed and traffic, warn about important ports, turn chosen ports on and off, and can switch the outlet that powers the device. The integration loads them itself, so no dashboard resource is needed.
 
 ### Changed
 

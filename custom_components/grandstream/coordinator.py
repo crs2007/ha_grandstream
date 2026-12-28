@@ -79,6 +79,7 @@ class GrandstreamData:
     started: datetime | None
     ports: dict[str, PortStatus]
     rates: dict[str, PortRates]
+    uplinks: frozenset[str]  # ports with the internet connection, if the device tells
 
 
 def counter_rate(previous: int | None, current: int | None, bits: int, seconds: float) -> float | None:
@@ -112,6 +113,7 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
         )
         self._backend = backend
         self._previous: tuple[float, DeviceStatus] | None = None
+        self._uplinks: frozenset[str] = frozenset()
 
     async def _async_setup(self) -> None:
         """Identify the device once."""
@@ -135,7 +137,17 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
         started = None
         if status.uptime_seconds is not None:
             started = dt_util.utcnow() - timedelta(seconds=status.uptime_seconds)
-        return GrandstreamData(started=started, ports=status.ports, rates=rates)
+        return GrandstreamData(
+            started=started, ports=status.ports, rates=rates, uplinks=await self._async_get_uplinks()
+        )
+
+    async def _async_get_uplinks(self) -> frozenset[str]:
+        """Return the ports with the internet connection. Only shown, so a failure does not fail the update."""
+        try:
+            self._uplinks = frozenset(await self._backend.async_get_uplinks())
+        except GwnError as err:
+            _LOGGER.debug("Could not read the default route: %s", err)
+        return self._uplinks
 
     def _rates(self, now: float, status: DeviceStatus) -> dict[str, PortRates]:
         if self._previous is None:

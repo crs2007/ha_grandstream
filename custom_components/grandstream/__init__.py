@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from homeassistant.components import websocket_api
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
@@ -13,20 +14,26 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
-from .const import CONF_CONTROLLED_PORTS, DEVICE_ICONS_URL, DOMAIN
+from .const import CONF_CONTROLLED_PORTS, DOMAIN, FRONTEND_MODULES, FRONTEND_URL
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, async_create_backend
+from .websocket import async_subscribe_device
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Give the devices their own icons in the user interface, if there is one."""
+    """Add the cards and device icons to the user interface, if there is one."""
+    websocket_api.async_register_command(hass, async_subscribe_device)
     if "frontend" in hass.config.components:
-        path = Path(__file__).parent / "frontend" / "device-icons.js"
-        await hass.http.async_register_static_paths([StaticPathConfig(DEVICE_ICONS_URL, str(path), False)])
-        add_extra_js_url(hass, DEVICE_ICONS_URL)
+        # The version is part of the address, so that browsers do not mix files of two versions.
+        url = f"{FRONTEND_URL}/{(await async_get_integration(hass, DOMAIN)).version}"
+        path = Path(__file__).parent / "frontend"
+        await hass.http.async_register_static_paths([StaticPathConfig(url, str(path), False)])
+        for module in FRONTEND_MODULES:
+            add_extra_js_url(hass, f"{url}/{module}")
     return True
 
 

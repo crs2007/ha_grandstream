@@ -7,7 +7,8 @@ from typing import Final
 
 DOMAIN: Final = "grandstream"
 MANUFACTURER: Final = "Grandstream"
-DEVICE_ICONS_URL: Final = "/grandstream/device-icons.js"
+FRONTEND_URL: Final = "/grandstream"
+FRONTEND_MODULES: Final = ("device-icons.js", "cards.js")
 
 CONF_AUTH_KEY: Final = "auth_key"
 CONF_AUTH_PROTOCOL: Final = "auth_protocol"

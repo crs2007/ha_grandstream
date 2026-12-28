@@ -28,16 +28,18 @@ window.customIcons.grandstream = {
   getIconList: async () => [{ name: "sfp", keywords: ["port", "fiber", "network"] }],
 };
 
-const ICONS = [
-  [/^GWN70/i, ROUTER],
-  [/^GWN7[78]/i, SWITCH],
-  [/^GWN76/i, ACCESS_POINT],
+const KINDS = [
+  ["router", /^GWN70/i],
+  ["switch", /^GWN7[78]/i],
+  ["access-point", /^GWN76/i],
 ];
 
-const iconFor = (device) =>
-  device?.identifiers?.some(([domain]) => domain === "grandstream")
-    ? ICONS.find(([model]) => model.test(device.model ?? ""))?.[1]
-    : undefined;
+export const ICONS = { router: ROUTER, switch: SWITCH, "access-point": ACCESS_POINT };
+
+export const isOurs = (device) => Boolean(device?.identifiers?.some(([domain]) => domain === "grandstream"));
+
+export const kindOf = (device) =>
+  isOurs(device) ? KINDS.find(([, model]) => model.test(device.model ?? ""))?.[0] : undefined;
 
 /**
  * Wait for the user interface. While it starts, it replaces window.customElements, and what was
@@ -53,7 +55,7 @@ const standardIcons = new WeakMap();
 const setIcon = (row) => {
   const element = row.renderRoot?.querySelector('ha-svg-icon[slot="start"]');
   if (!element) return;
-  const icon = iconFor(row.device);
+  const icon = ICONS[kindOf(row.device)];
   if (icon) {
     if (!standardIcons.has(element)) standardIcons.set(element, element.path);
     element.path = icon;

@@ -1,0 +1,125 @@
+# Card design
+
+The standard for the dashboard cards in `custom_components/grandstream/frontend/cards.js`. Routers, switches and access points share one template, so that a new model needs no new card. For how to use the cards, see the [README](../README.md#dashboard-cards).
+
+## Principles
+
+1. **The card looks like the device.** Ports are sockets with lights, in the order printed on the device.
+2. **The headline answers "is it fine?"** in one line, readable from a distance.
+3. **Only show what is known.** Nothing is guessed: a missing value is a dash or is left out. What the user told the card, such as which ports power a device, is explained as such.
+4. **Nothing is cut off by accident.** Everything that interrupts a connection asks first and says what stops.
+
+## Template
+
+From top to bottom. A part without content is left out, and the order never changes.
+
+| # | Part | Content |
+|---|---|---|
+| 1 | Picture | The drawing for the kind of device, or the user's own picture |
+| 2 | Corner | Power consumption if chosen, else internet traffic for a router |
+| 3 | Identity | `GRANDSTREAM <model> · <name, area or device name>` |
+| 4 | Headline | `6 of 8 connected`, or `Online` for an access point |
+| 5 | Status | Running time and address |
+| 6 | Warning | Every important port that is off or has no link |
+| 7 | Panel | Power light and ports |
+| 8 | Details | Only for the port that was tapped: speed, traffic, question |
+| 9 | Note | The user's note, then the explanation of the lights |
+| 10 | Actions | Power outlet, web page |
+
+## States
+
+| State | Headline | Rest of the card |
+|---|---|---|
+| Fine | Green | |
+| Important port off or without link | Orange | Warning line |
+| Loading | Grey, `Loading…` | |
+| No answer | Grey, `Offline` | Picture faded, all lights off, last known ports stay |
+| Outlet off | Grey, `Power off` | The same |
+| No device, removed device, no permission | | One sentence instead of the template |
+
+## Ports
+
+| Part of a port | Rule |
+|---|---|
+| Left light | Green with link. Blinks with traffic: once in `0.3 / √(MB/s)` seconds, between 0.2 and 1.2 |
+| Right light | Yellow with link, if the user marked the port as powering a device. Unlit on other sockets that can. Absent on sockets that can't |
+| Socket | RJ45 with a latch, SFP flatter. Faded and dashed when turned off |
+| Number | As printed on the device. Bright with link, else grey |
+| Speed | Only below 1 Gbit/s: `100M`, `10M` |
+| Symbol | Globe for the internet port, lock for other locked ports |
+| Label | `off`, else the name the user gave the link entity, else `Internet` for that port |
+
+The number of ports decides the layout:
+
+| Ports | Layout | Examples |
+|---|---|---|
+| 1 to 8 | One row, in groups of 4 | GWN7711P, access points |
+| 9 to 12 | Groups of 4, eight per row, or one row on a wide card | GWN7003 |
+| More than 12 | Two rows as on a rack switch, odd numbers on top, in blocks of 12. No labels, and a slow port has a yellow, underlined number | GWN7803, GWN7806 |
+
+SFP sockets always form a group of their own after the RJ45 sockets. The panel runs from left to right in every language, because the sockets of a device do.
+
+## Interaction
+
+| Input | Result |
+|---|---|
+| Tap or Enter on a port | Opens the details, or closes them |
+| … if the port can be turned off or on | The details also ask, and the focus starts on **Cancel** |
+| Hold a port | More information in Home Assistant |
+| Arrow keys | Next or previous port. The ports are one stop for the Tab key |
+| Escape | Closes the details and returns to the port |
+| Tap the top | Device page, for administrators |
+
+- The internet port and locked ports can't be turned off, but can be turned on again.
+- The question says what stops: the general sentence, then the user's note about that port.
+- A card must not be redrawn while something is pressed, or the click is lost.
+
+## Colours and sizes
+
+The colours are fixed instead of taken from the theme, because the lights need a known background. The dark palette applies when Home Assistant is in dark mode.
+
+| Role | Dark | Light |
+|---|---|---|
+| `--card` | `#161b22` | `#ffffff` |
+| `--panel` | `#1c2128` | `#f3f5f7` |
+| `--text` | `#c9d1d9` | `#24292f` |
+| `--soft`: status | `#8b949e` | `#57606a` |
+| `--faint`: identity, labels, note | `#7d8894` | `#656d76` |
+| `--good`: headline, outlet on | `#34d399` | `#047857` |
+| `--warn`: headline and warning | `#fb923c` | `#c2410c` |
+| `--slow`: speed below 1 Gbit/s, watts | `#facc15` | `#854d0e` |
+| `--action`: links, focus | `#58a6ff` | `#0969da` |
+| `--danger`: turn off | `#ff7b72` | `#b42318` |
+| `--light-link` | `#4ade80` | `#16a34a` |
+| `--light-poe` | `#facc15` | `#eab308` |
+
+| Element | Size |
+|---|---|
+| Card | Radius 24, padding 14, 10 between the parts |
+| Panel, details, actions | Radius 12, border of 1 |
+| Picture | 137 × 56 |
+| Identity | 11, uppercase, letter spacing 0.1 em |
+| Headline | 22, weight 800 |
+| Status, warning | 12 |
+| Socket | 28 × 22, SFP 28 × 14, smaller if the card is narrow |
+| Light | 7 × 4 with a glow |
+| Action | At least 40 high |
+
+## Accessibility and languages
+
+- Colour is never the only sign: every port has a spoken description with its name, state, speed and lock, which is also its tooltip.
+- Lights don't blink if the system asks for reduced motion.
+- Every text is in `TEXTS`, in English and Hebrew. Speeds keep English units in Hebrew.
+- Names come from devices and users: add them as text, never as HTML, and isolate their direction with `<bdi>`.
+
+## Adding a model
+
+Most models need nothing: the card takes the kind, ports, numbers and sockets from the integration. Otherwise:
+
+1. **Sockets that can power a device:** add the model to `POE_SOCKETS` if its data sheet says which.
+2. **A new kind of device:** add a drawing and a line to the table of headlines. Don't change the order of the parts.
+3. **Pictures:** draw them. Don't add photos from Grandstream, which are not ours to distribute.
+
+New information, such as the number of Wi-Fi clients, goes into the corner if it is one number, and into an action row if it leads somewhere.
+
+Check a change at 340, 500 and 900 pixels wide, with 2, 8, 11, 28 and 52 ports, in dark, light and Hebrew, online and offline.

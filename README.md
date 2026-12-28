@@ -100,28 +100,66 @@ On a router, the port that carries the internet connection is not offered, and t
 
 This was tried on one port of a GWN7003 and one of a GWN7711P, both without a cable. No access point has been tested.
 
-## Dashboard example
+## Dashboard cards
 
-Standard cards are enough. Replace the entity names with yours:
+The integration brings three cards: **Grandstream router**, **Grandstream switch** and **Grandstream access point**. There is nothing else to install or to add to the dashboard resources.
+
+1. Edit a dashboard and choose **Add card**.
+2. Under **By card**, search for `Grandstream`. Under **By entity**, choose any entity of the device and the card is suggested.
+3. Choose the device and, if you like, another name.
+
+Every card shows a picture of the device, how many ports are connected, how long it is running, its address and its ports:
+
+| On the card | Meaning |
+|---|---|
+| Green light | Connected. It blinks with traffic, faster with more |
+| Yellow light | Powers a device over the cable. The devices don't report this, so choose these ports in the card |
+| `100M` next to the number | Connected at less than 1 Gbit/s. With more than 12 ports, the number is yellow and underlined |
+| Faded socket, `off` | Turned off in the device's settings |
+| Lock | Cannot be turned off from this card |
+| Globe | Carries the internet connection, on routers that report it. Always locked |
+| Orange headline with a warning | An important port, or the internet port, is off or has no link |
+
+- **Tap a port** for its speed and traffic. You don't need to enable these entities. For ports you [chose to control](#turn-ports-on-and-off), the card also asks whether to turn the port off or on.
+- **Hold a port** for the details and history in Home Assistant.
+- **Tap the top of the card** for the device page.
+- **To label a port**, such as "Printer", rename its link entity. Up to 12 ports show their label.
+
+All options can be set in the card editor:
+
+| Option | Meaning |
+|---|---|
+| `device_id` | The device |
+| `name` | Replaces the area of the device |
+| `note` | Your own text below the ports |
+| `image` | Your own picture, such as `/local/switch.png` |
+| `url` | Address of the web page, if it is not `http://` and the address of the device |
+| `legend` | `false` hides the explanation of the lights |
+| `locked_ports` | Ports that cannot be turned off from this card |
+| `important_ports` | Ports that give a warning when they are off or have no link |
+| `poe_ports` | Ports that power a device |
+| `port_notes` | What stops when a port is off, shown before turning it off |
+| `power_switch` | The smart outlet that powers the device. The card shows its state and asks before switching it |
+| `power_tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) to run instead, such as a script |
+| `power_sensor` | Power consumption, shown in the corner |
+
+A lock only applies to the card: the port's switch still works elsewhere in Home Assistant.
+
+In YAML, the types are `custom:grandstream-router-card`, `custom:grandstream-switch-card` and `custom:grandstream-access-point-card`:
 
 ```yaml
-type: grid
-cards:
-  - type: heading
-    heading: Network
-    icon: mdi:router-network
-  - type: tile
-    entity: binary_sensor.my_router_online
-    name: Router
-  - type: tile
-    entity: sensor.my_router_uptime
-    name: Running since
-  - type: tile
-    entity: sensor.my_router_port_9_received
-    name: Download
-    features:
-      - type: trend-graph
+type: custom:grandstream-switch-card
+device_id: 0123456789abcdef0123456789abcdef # in the address of the device page
+name: Office
+locked_ports: ["1"]
+important_ports: ["1", "2"]
+poe_ports: ["2"]
+port_notes:
+  "2": The camera at the door stops.
+power_switch: switch.office_outlet
 ```
+
+If the cards are missing after installing or updating, reload the page in your browser.
 
 ## Problems
 

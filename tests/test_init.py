@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -21,7 +22,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, PortStatus
-from custom_components.grandstream.const import DEVICE_ICONS_URL, DOMAIN
+from custom_components.grandstream.const import DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
 from custom_components.grandstream.entity import SFP_ICON, is_sfp, port_label
 
@@ -164,21 +165,27 @@ async def test_link_speed(
     assert state.attributes["link_speed"] == expected
 
 
-async def test_device_icons(
+async def test_frontend_modules(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, router: FakeReader, entry: MockConfigEntry
 ) -> None:
-    """The user interface is told to load the script with the device icons, and gets it."""
+    """The user interface is told to load the cards and the device icons of this version, and gets them."""
     assert await async_setup_component(hass, "http", {})
     hass.config.components.add("frontend")  # the real one needs a package that is not installed for tests
     hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *_: None, [])
     assert await async_setup_component(hass, DOMAIN, {})
-    assert DEVICE_ICONS_URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+    version = (await async_get_integration(hass, DOMAIN)).version
+    urls = {f"/grandstream/{version}/{name}" for name in ("cards.js", "device-icons.js")}
+    assert hass.data[DATA_EXTRA_MODULE_URL].urls == urls
 
-    response = await (await hass_client_no_auth()).get(DEVICE_ICONS_URL)
-    assert response.status == HTTPStatus.OK
-    assert "javascript" in response.headers["Content-Type"]
+    client = await hass_client_no_auth()
+    scripts = {}
+    for url in urls:
+        response = await client.get(url)
+        assert response.status == HTTPStatus.OK
+        assert "javascript" in response.headers["Content-Type"]
+        scripts[url.rsplit("/", 1)[1]] = await response.text()
     prefix, name = SFP_ICON.split(":")
-    script = await response.text()
+    script = scripts["device-icons.js"]
     assert f"window.customIcons.{prefix} =" in script
     assert f'name === "{name}"' in script
     # The colors find entities by their translation key and read the speed of a link.
