@@ -2,14 +2,14 @@
 
 | Family | SNMP versions in Grandstream's documents | Tested here |
 |---|---|---|
-| GWN7001, 7002, 7003 | v1, v2c, v3 | GWN7003, firmware 1.0.11.63: recorded over v2c and v3 on 2026-12-27 |
+| GWN7001, 7002, 7003 | v1, v2c, v3 | GWN7003, firmware 1.0.11.63: recorded over v2c and v3 on 2026-12-27, set up over v3 on 2026-12-28 |
 | GWN780x, 781x, 782x, 783x | v1, v2c, v3 | No |
-| GWN771x, 772x | v1, v2c | GWN7711P, firmware 1.0.7.9: recorded over v2c on 2026-12-27 |
+| GWN771x, 772x | v1, v2c | GWN7711P, firmware 1.0.7.9: recorded over v2c on 2026-12-27, set up over v2c on 2026-12-28 |
 | GWN7600, 7602, 7605, 7610, 7615, 7630 | v1, v2c, v3, read-only, firmware 1.0.19.4 or newer | No |
-| GWN7660 and newer access points | v1, v2c, v3 in the family manual; not confirmed per model | GWN7670, firmware 1.0.29.7: recorded over v2c and v3 on 2026-12-27 |
+| GWN7660 and newer access points | v1, v2c, v3 in the family manual; not confirmed per model | GWN7670, firmware 1.0.29.7: recorded over v2c and v3 on 2026-12-27, set up over v2c on 2026-12-28 |
 | GWN7700, 7701, 7702 | None | Not possible |
 
-"Recorded" means that the device's SNMP data was read and compared with Grandstream's MIB. It does not mean that the [hardware checklist](#hardware-checklist) is done.
+"Recorded" means that the device's SNMP data was read and compared with Grandstream's MIB. "Set up" means that the integration added the device and read it, in a test installation of Home Assistant 2026.10.4 without a user interface. Neither means that the [hardware checklist](#hardware-checklist) is done.
 
 ## What the recorded devices report
 
@@ -38,7 +38,7 @@
 The integration writes `ifAdminStatus` of the standard interface table (1 is on, 2 is off) and reads it back.
 
 - **GWN7003, firmware 1.0.11.63, 2026-12-28:** `eth0.13` was turned off and on over v3, without a cable. The router accepted both and kept "off" for the 10 seconds until it was turned on. Not checked: the effect on a connected device, whether the setting survives a restart, and whether the web page shows it.
-- **GWN7711P, 2026-12-28:** one port without a cable was turned off and on. The port number, the SNMP version and how long it stayed off were not written down. Not checked: the same three points as on the GWN7003.
+- **GWN7711P, 2026-12-28:** one port without a cable was turned off and on. Nothing else was written down, so the port number, the SNMP version, the time it stayed off and the three points above are open.
 - **Other switches, and access points:** not tested.
 
 The port of the default route is not turned off. The GWN7003 names it (`eth0.4` on the recorded one). The GWN7711P does not tell its port to the router: its old route table gives interface 1 for every route and for its own address, so that table is not used, and its list of learned addresses is empty.
@@ -57,14 +57,16 @@ Run this for each model before a stable release, and record model, firmware and 
 
 ### Results
 
-As of 2026-12-28. "Open" means not checked on the device.
+As of 2026-12-28. "Open" means not checked on the device. "Partly" names what is left.
 
 | Check | GWN7003, 1.0.11.63 | GWN7711P, 1.0.7.9 | GWN7670, 1.0.29.7 |
 |---|---|---|---|
-| 1. Setup, MAC address | Open | Open | Open |
-| 2. Uptime | Open | Open | Open |
-| 3. Unplugged cable | Open | Open | Open |
-| 4. Throughput | Open | Open | Open |
-| 5. SNMP turned off | Open | Open | Open |
+| 1. Setup, MAC address | Partly: set up over v3, MAC address equals the one seen on the network. Label not compared | Partly: set up over v2c, MAC address equals the one seen on the network. Label not compared | Partly: three of them set up over v2c. MAC address not compared |
+| 2. Uptime | Open: read, but not compared with the web page | Open: read, but not compared with the web page | Open: read, but not compared with the web page |
+| 3. Unplugged cable | Open: someone has to unplug one | Open: someone has to unplug one | Open: someone has to unplug one |
+| 4. Throughput | Done, see below | Open: the test downloads did not pass through it | Done, see below |
+| 5. SNMP turned off | Open: changes a setting of the device | Open: changes a setting of the device | Open: changes a setting of the device |
 | 6. CPU load | Open | Open: reports no CPU load, so only its web page can show it | Open |
-| 7. Port turned off and on | Partly: port without a cable, see above | Partly: port without a cable, see above | Open |
+| 7. Port turned off and on | Partly: port without a cable, see above. The internet port is not offered | Partly: port without a cable, see above | Open: changes a setting of the device |
+
+**Throughput:** three downloads of 300 MB each, with the counters of all ports read before and after. The ports on the way counted 4.5 to 6.9 % more than the download on the GWN7003 (sockets 9 and 4) and 5.0 to 5.6 % more on the GWN7670 (`eth1` and `eth0`). Packet headers and other traffic at the same time are included.

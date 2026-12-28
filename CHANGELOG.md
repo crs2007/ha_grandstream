@@ -2,29 +2,17 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are `YEAR.MONTH.PATCH`, and `b1`, `b2` … mark betas.
 
-## [Unreleased]
+## [2027.1.0b1] - 2026-12-28
+
+First beta. Built from the recorded data of a GWN7003, a GWN7711P and a GWN7670, and set up with all three in a test installation. Several checks on the devices are still open: see the [results](docs/devices.md#results).
 
 ### Added
 
-- Switches that turn ports on and off, for ports chosen in the options. None is chosen by default, and the port with the internet connection of a router is not turned off. They have the icon of their socket, RJ45 or SFP. Needs SNMP write access; devices with a separate write community, such as the GWN7711P, can be given both.
-- Routers, switches and access points have their own icons on the page of the integration.
-- The icons of links, port switches and Online are colored by state on the device page. A link is green, amber below 1 Gbit/s, and grey when disconnected; its speed is the new attribute `link_speed`.
-- Dashboard cards for routers, switches and access points. They show the ports with their lights, speed and traffic, warn about important ports, turn chosen ports on and off, and can switch the outlet that powers the device. The integration loads them itself, so no dashboard resource is needed.
-
-### Changed
-
-- Setup asks how to sign in, with a community or with a user and keys, instead of for the SNMP version. With a community, v2c is tried first, then v1. Existing devices keep working.
-- Only network ports get entities. Those of virtual interfaces are removed, and `eth0`, `eth0.6` and `eth0.7` of the GWN7003 no longer count as ports, but its second SFP socket does.
-- A port's link is named after the port (`Port 4`, with the socket number, on a GWN7003 and on switches that call their ports `GE 1`, `GE 2` …), has an icon for its socket (RJ45 or SFP), and is listed apart from the diagnostic values.
-
-## [2027.1.0b1] - Unreleased
-
-First beta. Not yet tested on Grandstream hardware.
-
-### Added
-
-- Setup in the user interface over SNMP v1, v2c and v3, with sign-in repair and address change.
-- Online, uptime, and link, speed and throughput per interface.
+- Setup in the user interface, with a community (SNMP v2c, then v1) or with a user and keys (v3), with sign-in repair and address change.
+- Online and uptime, and link, speed and throughput per network port. Virtual interfaces get no entities. Ports are named after the number on the device where it is known, and have an icon for their socket, RJ45 or SFP.
+- Switches that turn ports on and off, for ports chosen in the options. None is chosen by default, and the port with the internet connection of a router is not turned off. Needs SNMP write access; devices with a separate write community, such as the GWN7711P, can be given both. Tried only on one port of a GWN7003 and one of a GWN7711P, both without a cable.
+- Dashboard cards for routers, switches and access points. They show the ports with their lights, speed and traffic, warn about important ports, turn chosen ports on and off, and can switch the outlet that powers the device. The integration loads them itself, so no dashboard resource is needed. Tested with recorded and simulated devices only.
+- Icons for routers, switches and access points on the page of the integration, and icons colored by state on the device page. Tested with simulated devices only.
 - Diagnostics without private data.
 - English and Hebrew texts.
 - `scripts/probe.py`, which records a device with private data replaced.

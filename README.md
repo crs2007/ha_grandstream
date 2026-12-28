@@ -2,7 +2,7 @@
 
 Monitor Grandstream GWN routers, switches and access points, and turn their ports on and off, from Home Assistant, directly over your own network. No GWN Manager, cloud account or controller is needed.
 
-> **Early beta.** The integration was built from the recorded SNMP data of a GWN7003, a GWN7711P and a GWN7670, and is tested against a real SNMP service and simulated devices. **Most checks on the devices themselves are still open**: see the [hardware checklist](docs/devices.md#hardware-checklist). Reports from real devices are very welcome: see [Help to add your device](#help-to-add-your-device).
+> **Early beta.** The integration was built from the recorded SNMP data of a GWN7003, a GWN7711P and a GWN7670, and could add and read all three. **Several checks on the devices themselves are still open**, such as an unplugged cable: see the [hardware checklist](docs/devices.md#results). Reports from real devices are very welcome: see [Help to add your device](#help-to-add-your-device).
 
 > **Safe by design.** It only reads, unless you choose ports to control. Turning those on and off is the only setting it can change.
 
@@ -23,13 +23,13 @@ Monitor Grandstream GWN routers, switches and access points, and turn their port
 
 | Family | Models | State |
 |---|---|---|
-| Routers | GWN7001, GWN7002, GWN7003 | GWN7003: data recorded. Others: expected to work, not tested |
+| Routers | GWN7001, GWN7002, GWN7003 | GWN7003: added and read. Others: expected to work, not tested |
 | Managed switches | GWN780x, 781x, 782x, 783x | Expected to work, not tested |
-| Managed-lite switches | GWN771x, 772x | GWN7711P: data recorded. Others: expected to work, not tested |
-| Access points | GWN76xx with SNMP | GWN7670: data recorded. Others: expected to work, not tested |
+| Managed-lite switches | GWN771x, 772x | GWN7711P: added and read. Others: expected to work, not tested |
+| Access points | GWN76xx with SNMP | GWN7670: added and read. Others: expected to work, not tested |
 | Unmanaged switches | GWN7700, 7701, 7702 | Not possible: they have no management interface |
 
-"Data recorded" means that the SNMP data of a real device was read and the integration was adapted to it. "Expected" means that Grandstream documents SNMP for the family. Details are in [docs/devices.md](docs/devices.md).
+"Added and read" means that the integration was set up with a real device in a test installation and read all its values. "Expected" means that Grandstream documents SNMP for the family. Details are in [docs/devices.md](docs/devices.md).
 
 ## Installation
 
