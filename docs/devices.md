@@ -38,7 +38,8 @@
 The integration writes `ifAdminStatus` of the standard interface table (1 is on, 2 is off) and reads it back.
 
 - **GWN7003, firmware 1.0.11.63, 2026-12-28:** `eth0.13` was turned off and on over v3, without a cable. The router accepted both and kept "off" for the 10 seconds until it was turned on. Not checked: the effect on a connected device, whether the setting survives a restart, and whether the web page shows it.
-- **Switches and access points:** not tested.
+- **GWN7711P, 2026-12-28:** one port without a cable was turned off and on. The port number, the SNMP version and how long it stayed off were not written down. Not checked: the same three points as on the GWN7003.
+- **Other switches, and access points:** not tested.
 
 The port of the default route is not turned off. The GWN7003 names it (`eth0.4` on the recorded one). The GWN7711P does not tell its port to the router: its old route table gives interface 1 for every route and for its own address, so that table is not used, and its list of learned addresses is empty.
 
@@ -66,4 +67,4 @@ As of 2026-12-28. "Open" means not checked on the device.
 | 4. Throughput | Open | Open | Open |
 | 5. SNMP turned off | Open | Open | Open |
 | 6. CPU load | Open | Open: reports no CPU load, so only its web page can show it | Open |
-| 7. Port turned off and on | Partly: port without a cable, see above | Open | Open |
+| 7. Port turned off and on | Partly: port without a cable, see above | Partly: port without a cable, see above | Open |
