@@ -98,6 +98,10 @@ The switch shows whether the port is turned on in the device's settings, not whe
 
 > **Never choose a port that leads to Home Assistant.** After you turn it off, Home Assistant can't reach the device to turn it on again. You would have to use the device's web page through another port.
 
+> **Choose only the ports you need.** Home Assistant doesn't ask before it turns off a switch. Keep these switches out of groups, don't expose them to voice assistants, and set `show_header_toggle: false` on an Entities card that shows them.
+
+If several ports of one device are to be turned off at the same moment, for example by a command for all switches, the integration refuses: none of them is turned off, and Home Assistant shows an error. Requests less than half a second apart count as the same moment, so each port turns off half a second late. This does not stop an automation or script that turns off ports one after another, or a command that reaches one port on each of several devices. Turning ports on is never refused.
+
 On a router, the port that carries the internet connection is not offered, and the integration refuses to turn it off. This works only if the router names the port in its default route. Switches and access points don't name the port that leads to the router, and PPPoE and two internet connections are untested, so check the list yourself.
 
 This was tried on one port of a GWN7003 and one of a GWN7711P, both without a cable. No access point has been tested.

@@ -41,6 +41,8 @@ The integration writes `ifAdminStatus` of the standard interface table (1 is on,
 - **GWN7711P, 2026-12-28:** one port without a cable was turned off and on. Nothing else was written down, so the port number, the SNMP version, the time it stayed off and the three points above are open.
 - **Other switches, and access points:** not tested.
 
+If several ports of one device are to be turned off within half a second, none of them is. This was tested with simulated devices only.
+
 The port of the default route is not turned off. The GWN7003 names it (`eth0.4` on the recorded one). The GWN7711P does not tell its port to the router: its old route table gives interface 1 for every route and for its own address, so that table is not used, and its list of learned addresses is empty.
 
 ## Hardware checklist

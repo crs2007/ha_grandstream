@@ -135,6 +135,9 @@
     "port_refused": {
       "message": "The device refused the change: {error}. Check that the SNMP user or community may write."
     },
+    "several_ports_off": {
+      "message": "Not turned off: several ports of this device were to be turned off at the same moment. Turn them off one after another."
+    },
     "update_failed": {
       "message": "Could not read the device: {error}"
     },
