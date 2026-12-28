@@ -29,16 +29,14 @@ If the source is not allowed, the router accepts the user and keys but refuses t
 1. Turn on SNMP and set a **read** community that is hard to guess. Never keep `public`.
 2. If there is a write community, change or clear it. This integration needs it only to turn ports on and off.
 3. If the device can limit SNMP to certain addresses, allow only Home Assistant.
-4. In Home Assistant, choose **Community** and enter the read community. The version is found automatically: v2c is tried first, then v1.
+4. In Home Assistant, choose **Community** and enter the **Read community**. The version is found automatically: v2c is tried first, then v1.
 
 v1 and v2c send the community and all values unencrypted. Use them only on a network you trust.
 
 ## To turn ports on and off
 
-The integration uses the same user or community for reading and writing, so it must be allowed to write:
-
 - **v3 (recommended):** use a user with write access.
-- **v2c or v1:** enter the write community in Home Assistant. Anyone who can listen on the network can read it and change the device, so prefer v3.
+- **v2c or v1:** set a **write** community that is hard to guess, never `private`, and enter it in Home Assistant as **Write community**, next to the read community. For a device that is already set up, choose **Reconfigure** and enter both again. Anyone who can listen on the network can read it and change the device, so prefer v3.
 
 In both cases, allow only the address of Home Assistant. Without write access everything else keeps working, and a switch reports that the device refused the change.
 

@@ -158,12 +158,14 @@ SETTING = "1.3.6.1.2.1.11.30.0"
     [
         ({"version": "1", "community": "example-writer"}, True),
         ({"version": "2c", "community": "example-writer"}, True),
+        ({"version": "1", "community": "example-secret", "write_community": "example-writer"}, True),
+        ({"version": "2c", "community": "example-secret", "write_community": "example-writer"}, True),
         ({**V3, **KEYS, "username": "writer"}, True),
         ({"version": "1", "community": "example-secret"}, False),
         ({"version": "2c", "community": "example-secret"}, False),
         ({**V3, **KEYS}, False),
     ],
-    ids=["v1", "v2c", "v3", "v1 read-only", "v2c read-only", "v3 read-only"],
+    ids=["v1", "v2c", "v1 separate", "v2c separate", "v3", "v1 read-only", "v2c read-only", "v3 read-only"],
 )
 async def test_write(port: int, config: dict, allowed: bool) -> None:
     """A change arrives, and a user without write rights is told so."""

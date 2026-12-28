@@ -45,6 +45,7 @@ from .const import (
     CONF_PRIV_PROTOCOL,
     CONF_SIGN_IN,
     CONF_SNMP_VERSION,
+    CONF_WRITE_COMMUNITY,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -76,7 +77,7 @@ HOST_SCHEMA = vol.Schema(
         vol.Required(CONF_SIGN_IN, default="community"): _select(["community", "user"], "sign_in"),
     }
 )
-COMMUNITY_SCHEMA = vol.Schema({vol.Required(CONF_COMMUNITY): _SECRET})
+COMMUNITY_SCHEMA = vol.Schema({vol.Required(CONF_COMMUNITY): _SECRET, vol.Optional(CONF_WRITE_COMMUNITY): _SECRET})
 USER_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME): TextSelector(),

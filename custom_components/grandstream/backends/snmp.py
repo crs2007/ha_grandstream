@@ -88,6 +88,7 @@ _INTERNAL = re.compile(
 # A GWN7003 gives this address to interfaces that have no socket.
 _NO_SOCKET = "00:aa:bb:01:23:40"
 _MAX_SOCKETS = 64
+_SWITCH_PORT = re.compile(r"GE (\d+)")
 
 # Octet strings stay bytes: only the reader of an object knows if it is text or an address.
 type SnmpValue = int | bytes | str
@@ -101,6 +102,7 @@ class SnmpConfig:
     port: int = 161
     version: str = "2c"
     community: str = "public"
+    write_community: str = ""  # empty: the community may do both
     username: str = ""
     auth_protocol: str = "none"
     auth_key: str | None = None
@@ -172,6 +174,10 @@ class PysnmpReader:
             )
         else:
             self._auth = CommunityData(config.community, mpModel=0 if config.version == "1" else 1)
+        self._write_auth = self._auth
+        if config.version != "3" and config.write_community:
+            # On a GWN7711P the write community can't read, so both are needed.
+            self._write_auth = CommunityData(config.write_community, mpModel=0 if config.version == "1" else 1)
 
     async def _send(self, command: Callable[..., Any], oid: str, *value: Any) -> tuple[Any, Any]:
         """Send one request and return the status and the values of the answer."""
@@ -183,7 +189,7 @@ class PysnmpReader:
                     )
                 error, status, _, binds = await command(
                     self._engine,
-                    self._auth,
+                    self._write_auth if command is set_cmd else self._auth,
                     self._target,
                     ContextData(),
                     ObjectType(ObjectIdentity(oid), *value),
@@ -297,6 +303,18 @@ def _number_sockets(ports: dict[str, PortStatus], macs: dict[str, str | None], p
     return {key: update(key, port) for key, port in ports.items()}
 
 
+def _number_by_name(ports: dict[str, PortStatus]) -> dict[str, PortStatus]:
+    """Return ports with the numbers in their names, if a switch calls all of them "GE 1", "GE 2" and so on.
+
+    With other kinds of ports next to them, a number could stand for two sockets, so the names stay.
+    """
+    found = {key: _SWITCH_PORT.fullmatch(port.name) for key, port in ports.items() if port.physical}
+    numbers = {key: int(match[1]) for key, match in found.items() if match}
+    if len(set(numbers.values())) != len(found):
+        return ports
+    return {key: replace(port, number=numbers.get(key)) for key, port in ports.items()}
+
+
 class SnmpBackend(GwnBackend):
     """Reads routers, switches and access points over SNMP, and turns their ports on and off."""
 
@@ -391,7 +409,7 @@ class SnmpBackend(GwnBackend):
                 addresses = await walk(oids.IF_PHYS_ADDRESS)
                 macs = {key: format_mac(addresses.get(index)) for key, index in indexes.items()}
                 return _number_sockets(ports, macs, name)
-        return ports
+        return _number_by_name(ports)
 
     async def async_get_uplinks(self) -> set[str]:
         """Return the ports that a default route uses. Switches do not tell theirs."""
@@ -411,9 +429,14 @@ class SnmpBackend(GwnBackend):
         if not enabled and key in await self.async_get_uplinks():
             raise GwnUplinkError(name)
         oid, value = f"{oids.IF_ADMIN_STATUS}.{index}", _UP if enabled else _DOWN
-        await self._reader.write(oid, value)
+        reason = "The device did not keep the change"
+        try:
+            await self._reader.write(oid, value)
+        except GwnConnectionError as err:
+            # It answered just before: a GWN7711P stays silent if the community may only read.
+            reason = str(err)
         if await self._reader.get(oid) != value:
-            raise GwnWriteError("The device did not keep the change")
+            raise GwnWriteError(reason)
 
     def close(self) -> None:
         """Release the connection."""

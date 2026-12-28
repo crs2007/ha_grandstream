@@ -15,6 +15,17 @@ const SWITCH =
 const ACCESS_POINT =
   "M2 3H22V5C22 7.8 17.5 9 12 9S2 7.8 2 5ZM11 7H13V5H11ZM16.95 12.95A7 7 0 0 1 7.05 12.95L8.46 11.54A5 5 0 0 0 15.54 11.54ZM19.78 15.78A11 11 0 0 1 4.22 15.78L5.64 14.36A9 9 0 0 0 18.36 14.36Z";
 
+// An SFP socket, in the style of mdi:ethernet. Home Assistant has no icon for it.
+const SFP =
+  "M4.38 3H19.63C20.94 3 22 4.06 22 5.38V19.63A2.37 2.37 0 0 1 19.63 22H4.38C3.06 22 2 20.94 2 19.63V5.38C2 4.06 3.06 3 4.38 3ZM4 7V16H10V18H14V16H20V7ZM7 10H17V13H7Z";
+
+// Makes "grandstream:sfp" an icon that entities, dashboards and the icon picker can use.
+window.customIcons = window.customIcons ?? {};
+window.customIcons.grandstream = {
+  getIcon: async (name) => (name === "sfp" ? { path: SFP } : undefined),
+  getIconList: async () => [{ name: "sfp", keywords: ["port", "fiber", "network"] }],
+};
+
 const ICONS = [
   [/^GWN70/i, ROUTER],
   [/^GWN7[78]/i, SWITCH],

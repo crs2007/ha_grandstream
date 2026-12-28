@@ -14,7 +14,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.icon import async_get_icons
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -24,7 +23,7 @@ from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, PortStatus
 from custom_components.grandstream.const import DEVICE_ICONS_URL, DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
-from custom_components.grandstream.entity import is_sfp, port_label
+from custom_components.grandstream.entity import SFP_ICON, is_sfp, port_label
 
 from .conftest import MAC, FakeReader
 
@@ -105,18 +104,37 @@ def test_is_sfp(model: str | None, name: str, number: int | None, expected: bool
 
 
 async def test_port_icons(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
-    """The link of an SFP socket has its own icon, but is named like any other port."""
-    for oid, value in ((oids.IF_NAME, b"SFP 1"), (oids.IF_TYPE, 6), (oids.IF_OPER_STATUS, 1)):
+    """Link and switch show the socket. The icon is in the state, so that open pages show it without a reload."""
+    for oid, value in (
+        (oids.IF_NAME, b"SFP 1"),
+        (oids.IF_TYPE, 6),
+        (oids.IF_OPER_STATUS, 1),
+        (oids.IF_ADMIN_STATUS, 1),
+    ):
         router.values[f"{oid}.3"] = value
-    await _setup(hass, entry)
-    registry = er.async_get(hass)
-    icons = await async_get_icons(hass, "entity", {DOMAIN})
-    found = {}
-    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if entity.unique_id.endswith("_link"):
-            assert entity.translation_key
-            found[entity.original_name] = icons[DOMAIN]["binary_sensor"][entity.translation_key]["default"]
-    assert found == {"ETH 0": "mdi:ethernet", "SFP 1": "mdi:hdmi-port"}
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"controlled_ports": ["eth0", "SFP 1"]})
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    def icons() -> dict[str | None, str]:
+        entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        states = {
+            e.original_name: hass.states.get(e.entity_id)
+            for e in entities
+            if e.unique_id.endswith(("_link", "_enabled"))
+        }
+        return {name: state.attributes["icon"] for name, state in states.items() if state}
+
+    expected = {
+        "ETH 0": "mdi:ethernet",
+        "ETH 0 enabled": "mdi:ethernet",
+        "SFP 1": "grandstream:sfp",
+        "SFP 1 enabled": "grandstream:sfp",
+    }
+    assert icons() == expected
+    await _switch(hass, entry, "turn_off")
+    assert icons() == expected | {"ETH 0 enabled": "mdi:ethernet-off"}
 
 
 async def test_device_icons(hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator) -> None:
@@ -130,6 +148,10 @@ async def test_device_icons(hass: HomeAssistant, hass_client_no_auth: ClientSess
     response = await (await hass_client_no_auth()).get(DEVICE_ICONS_URL)
     assert response.status == HTTPStatus.OK
     assert "javascript" in response.headers["Content-Type"]
+    prefix, name = SFP_ICON.split(":")
+    script = await response.text()
+    assert f"window.customIcons.{prefix} =" in script
+    assert f'name === "{name}"' in script
 
 
 async def test_removes_virtual_interfaces(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
@@ -225,11 +247,13 @@ async def test_other_device_at_address(hass: HomeAssistant, router: FakeReader, 
 
 async def test_diagnostics(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
     """Diagnostics help without telling who the user is."""
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "write_community": "example-writer"})
     await _setup(hass, entry)
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["identity"]["model"] == "GWN7003"
     assert [port["key"] for port in result["ports"]] == ["lo", "eth0", "br-lan"]
-    for private in ("192.0.2.1", "example-secret", MAC, "EXAMPLE0001", "Example router"):
+    for private in ("192.0.2.1", "example-secret", "example-writer", MAC, "EXAMPLE0001", "Example router"):
         assert private not in str(result)
 
 

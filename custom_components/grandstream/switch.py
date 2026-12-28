@@ -14,7 +14,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .backends.base import PortStatus
 from .const import CONF_CONTROLLED_PORTS
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
-from .entity import GrandstreamPortEntity, async_add_port_entities
+from .entity import (
+    RJ45_ICON,
+    RJ45_OFF_ICON,
+    SFP_ICON,
+    GrandstreamPortEntity,
+    async_add_port_entities,
+    is_sfp,
+)
 
 PARALLEL_UPDATES = 1
 
@@ -40,6 +47,14 @@ class PortSwitch(GrandstreamPortEntity, SwitchEntity):
     def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus) -> None:
         """Initialize the switch."""
         super().__init__(coordinator, port, "enabled")
+        self._sfp = is_sfp(coordinator.identity.model, port)
+
+    @property
+    def icon(self) -> str:
+        """Return the socket, crossed out while an RJ45 port is off."""
+        if self._sfp:
+            return SFP_ICON
+        return RJ45_OFF_ICON if self.available and self.is_on is False else RJ45_ICON
 
     @property
     def is_on(self) -> bool | None:

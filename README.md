@@ -63,13 +63,13 @@ Two settings are in the options of the device entry:
 |---|---|---|
 | Online | Enabled | Off when the device stops answering |
 | Uptime | Enabled | Start time of the device |
-| Link, per network port | Enabled | Named after the port, such as `GE 1` or `Port 4` |
+| Link, per network port | Enabled | Named after the port, such as `Port 4` |
 | Link speed, received, sent, per network port | Disabled | Enable the ones you need on the device page |
 | Switch, per chosen port | Only for ports you choose | Turns the port on and off |
 
 Virtual interfaces, such as bridges and tunnels, get no entities. If a device does not tell which socket a port is, the entity has the name of the interface, such as `ETH 0`. You can rename the entities.
 
-The icon of a link shows an RJ45 or an SFP socket. Devices do not report the type, so SFP is only recognized on the GWN7003 (sockets 10 and 11) and on ports with "SFP" in their name. All others show RJ45; you can change the icon in the settings of the entity.
+The icon of a link shows an RJ45 or an SFP socket. Devices do not report the type, so SFP is only recognized on the GWN7003 (sockets 10 and 11) and on ports with "SFP" in their name. All others show RJ45. Home Assistant has no SFP icon, so the integration brings its own, `grandstream:sfp`. You can change the icon in the settings of the entity.
 
 On the page of the integration, routers, switches and access points have their own icons. Home Assistant has no setting for this, so the integration loads a small script into the user interface. Reload the page in your browser after installing or updating. If a new Home Assistant version changes that page, the standard icon returns and nothing else is affected.
 
@@ -77,7 +77,7 @@ Received and sent need two readings, so they are unknown for the first interval 
 
 ## Turn ports on and off
 
-1. Give the SNMP user or community write access: see [docs/snmp-setup.md](docs/snmp-setup.md#to-turn-ports-on-and-off).
+1. Give the integration write access, with a user that may write or a **write community**: see [docs/snmp-setup.md](docs/snmp-setup.md#to-turn-ports-on-and-off).
 2. Open the options of the device entry and choose the ports under **Ports to control**. Each gets a switch.
 
 The switch shows whether the port is turned on in the device's settings, not whether a cable is connected.
@@ -86,7 +86,7 @@ The switch shows whether the port is turned on in the device's settings, not whe
 
 On a router, the port that carries the internet connection is not offered, and the integration refuses to turn it off. This works only if the router names the port in its default route. Switches and access points don't name the port that leads to the router, and PPPoE and two internet connections are untested, so check the list yourself.
 
-This was tried on a single port of a GWN7003, without a cable. No switch or access point has been tested.
+This was tried on one port of a GWN7003 and one of a GWN7711P, both without a cable. No access point has been tested.
 
 ## Dashboard example
 

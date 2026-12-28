@@ -57,6 +57,18 @@ async def test_community(hass: HomeAssistant, router: FakeReader) -> None:
     assert result["data"] == ENTRY_DATA
 
 
+async def test_write_community(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """A device with a separate write community gets both, and leaving it empty later removes it."""
+    entry.add_to_hass(hass)
+    for extra in ({"write_community": "example-writer"}, {}):
+        with patch("custom_components.grandstream.coordinator.PysnmpReader", return_value=router) as reader:
+            result = await _send(hass, await entry.start_reconfigure_flow(hass), HOST)
+            result = await _send(hass, result, {**COMMUNITY, **extra})
+        assert result["reason"] == "reconfigure_successful"
+        assert entry.data == {**ENTRY_DATA, **extra}
+        assert reader.call_args.args[0].write_community == extra.get("write_community", "")
+
+
 async def test_community_falls_back_to_v1(hass: HomeAssistant, router: FakeReader) -> None:
     """A device that is silent on v2c is tried with v1, and that version is saved."""
     silent = FakeReader({})

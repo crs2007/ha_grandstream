@@ -219,6 +219,28 @@ async def test_socket_numbers(first: str | None) -> None:
     assert {key: port.number for key, port in ports.items() if port.physical} == expected
 
 
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["GE 1", "GE 2", "Vlan 1"], [1, 2, None]),  # GWN7711P
+        (["GE 1", "GE 2", "XGE 1"], [None, None, None]),  # "Port 1" could be two sockets
+        (["GE 1", "GE 1"], [None, None]),
+        (["eth0", "eth1"], [None, None]),
+    ],
+)
+async def test_numbers_in_names(names: list[str], expected: list[int | None]) -> None:
+    """A switch tells its socket numbers in the names of its ports, if all have the same kind of name."""
+    values: dict = {}
+    for index, name in enumerate(names, 1):
+        values |= {
+            f"{oids.IF_DESCR}.{index}": name.encode(),
+            f"{oids.IF_TYPE}.{index}": 53 if name.startswith("Vlan") else 6,
+            f"{oids.IF_OPER_STATUS}.{index}": 1,
+        }
+    status = await SnmpBackend(FakeReader(values)).async_get_status()
+    assert [port.number for port in status.ports.values()] == expected
+
+
 async def test_status_of_simple_device() -> None:
     """Small counters, missing names, equal names and unknown states work."""
     status = await SnmpBackend(
@@ -263,6 +285,14 @@ async def test_set_port() -> None:
     assert reader.writes == [(ADMIN, 2), (ADMIN, 1)]
 
 
+async def test_set_port_answer_lost() -> None:
+    """A change that took effect is no error, even if its answer did not arrive."""
+    backend, reader = await _backend()
+    reader.silent = True
+    await backend.async_set_port_enabled("eth0", False)
+    assert (await backend.async_get_status()).ports["eth0"].enabled is False
+
+
 async def test_uplink_stays_on() -> None:
     """The port with the internet connection can be turned on, but not off."""
     backend, reader = await _backend()
@@ -300,6 +330,9 @@ async def test_set_port_fails() -> None:
         await backend.async_set_port_enabled("eth9", False)
     reader.forgets = True
     with pytest.raises(GwnWriteError, match="did not keep"):
+        await backend.async_set_port_enabled("eth0", False)
+    reader.silent = True  # a GWN7711P whose community may only read
+    with pytest.raises(GwnWriteError, match="no answer to the change"):
         await backend.async_set_port_enabled("eth0", False)
     reader.refuses = True
     with pytest.raises(GwnWriteError, match="noAccess"):

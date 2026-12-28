@@ -30,12 +30,14 @@
       },
       "community": {
         "title": "Sign in",
-        "description": "Enter the read community set on {host}.",
+        "description": "Enter the communities set on {host}.",
         "data": {
-          "community": "Community"
+          "community": "Read community",
+          "write_community": "Write community (optional)"
         },
         "data_description": {
-          "community": "Reading is enough. Only turning ports on and off needs the write community."
+          "community": "Enough for everything except turning ports on and off.",
+          "write_community": "Only needed to turn ports on and off. Leave it empty if you don't want that, or if the community above may also write. It is not checked now."
         }
       },
       "credentials": {
@@ -95,9 +97,6 @@
         "name": "Online"
       },
       "port_link": {
-        "name": "{port}"
-      },
-      "port_link_sfp": {
         "name": "{port}"
       }
     },

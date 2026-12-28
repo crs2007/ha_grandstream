@@ -30,12 +30,14 @@
       },
       "community": {
         "title": "התחברות",
-        "description": "יש להזין את קהילת הקריאה שהוגדרה ב-{host}.",
+        "description": "יש להזין את הקהילות שהוגדרו ב-{host}.",
         "data": {
-          "community": "קהילה (community)"
+          "community": "קהילת קריאה (read community)",
+          "write_community": "קהילת כתיבה (write community, לא חובה)"
         },
         "data_description": {
-          "community": "קהילת קריאה מספיקה. רק הפעלה וכיבוי של פורטים דורשים את קהילת הכתיבה."
+          "community": "מספיקה לכול, מלבד הפעלה וכיבוי של פורטים.",
+          "write_community": "נחוצה רק להפעלה וכיבוי של פורטים. יש להשאיר ריק אם אין בכך צורך, או אם הקהילה שלמעלה רשאית גם לכתוב. היא לא נבדקת עכשיו."
         }
       },
       "credentials": {
@@ -95,9 +97,6 @@
         "name": "מחובר"
       },
       "port_link": {
-        "name": "{port}"
-      },
-      "port_link_sfp": {
         "name": "{port}"
       }
     },

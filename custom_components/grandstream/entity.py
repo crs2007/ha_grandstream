@@ -20,9 +20,15 @@ from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
 # Socket numbers, as on the router's own port page.
 _SFP_SOCKETS = {"GWN7003": (10, 11)}
 
+# These are part of the state, not in icons.json: the user interface reads that file once per page, so an
+# open page would keep the old icons, and it allows only the icons of Home Assistant, which has none for SFP.
+RJ45_ICON = "mdi:ethernet"
+RJ45_OFF_ICON = "mdi:ethernet-off"
+SFP_ICON = "grandstream:sfp"  # drawn in frontend/device-icons.js
+
 
 def port_label(port: PortStatus) -> str:
-    """Return "Port 4" if the socket is known. Else "eth0" becomes "ETH 0", and "GE 1" stays as it is."""
+    """Return "Port 4" if the socket is known. Else "eth0" becomes "ETH 0", and other names stay."""
     if port.number is not None:
         return f"Port {port.number}"
     return re.sub(r"^([a-z]+)(?=\d)", lambda match: f"{match[1].upper()} ", port.key)

@@ -11,10 +11,20 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_HOST, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_AUTH_KEY, CONF_COMMUNITY, CONF_PRIV_KEY
+from .const import CONF_AUTH_KEY, CONF_COMMUNITY, CONF_PRIV_KEY, CONF_WRITE_COMMUNITY
 from .coordinator import GrandstreamConfigEntry
 
-TO_REDACT = {CONF_AUTH_KEY, CONF_COMMUNITY, CONF_HOST, CONF_PRIV_KEY, CONF_USERNAME, "mac", "name", "serial"}
+TO_REDACT = {
+    CONF_AUTH_KEY,
+    CONF_COMMUNITY,
+    CONF_HOST,
+    CONF_PRIV_KEY,
+    CONF_USERNAME,
+    CONF_WRITE_COMMUNITY,
+    "mac",
+    "name",
+    "serial",
+}
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> dict[str, Any]:

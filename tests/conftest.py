@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.grandstream.backends.base import GwnError, GwnWriteError
+from custom_components.grandstream.backends.base import GwnConnectionError, GwnError, GwnWriteError
 from custom_components.grandstream.backends.snmp import SnmpValue
 from custom_components.grandstream.const import DOMAIN
 
@@ -43,6 +43,7 @@ class FakeReader:
         self.writes: list[tuple[str, int]] = []
         self.refuses = False
         self.forgets = False
+        self.silent = False
 
     async def walk(self, oid: str) -> dict[str, SnmpValue]:
         """Return everything below oid."""
@@ -69,6 +70,8 @@ class FakeReader:
         self.writes.append((oid, value))
         if not self.forgets:
             self.values[oid] = value
+        if self.silent:
+            raise GwnConnectionError("no answer to the change")
 
     def close(self) -> None:
         """Count how often the connection was released."""

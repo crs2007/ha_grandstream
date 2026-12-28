@@ -17,6 +17,7 @@ CONF_PRIV_KEY: Final = "priv_key"
 CONF_PRIV_PROTOCOL: Final = "priv_protocol"
 CONF_SIGN_IN: Final = "sign_in"
 CONF_SNMP_VERSION: Final = "snmp_version"
+CONF_WRITE_COMMUNITY: Final = "write_community"
 
 DEFAULT_PORT: Final = 161
 DEFAULT_SCAN_INTERVAL: Final = timedelta(seconds=30)

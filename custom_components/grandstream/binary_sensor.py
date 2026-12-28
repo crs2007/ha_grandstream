@@ -11,7 +11,14 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .backends.base import PortStatus
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
-from .entity import GrandstreamEntity, GrandstreamPortEntity, async_add_port_entities, is_sfp
+from .entity import (
+    RJ45_ICON,
+    SFP_ICON,
+    GrandstreamEntity,
+    GrandstreamPortEntity,
+    async_add_port_entities,
+    is_sfp,
+)
 
 PARALLEL_UPDATES = 0
 
@@ -56,8 +63,7 @@ class LinkSensor(GrandstreamPortEntity, BinarySensorEntity):
     def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus) -> None:
         """Initialize the sensor."""
         super().__init__(coordinator, port, "link")
-        if is_sfp(coordinator.identity.model, port):
-            self._attr_translation_key = "port_link_sfp"  # same name, other icon
+        self._attr_icon = SFP_ICON if is_sfp(coordinator.identity.model, port) else RJ45_ICON
 
     @property
     def is_on(self) -> bool | None:
