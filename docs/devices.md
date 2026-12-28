@@ -61,12 +61,14 @@ As of 2026-12-28. "Open" means not checked on the device. "Partly" names what is
 
 | Check | GWN7003, 1.0.11.63 | GWN7711P, 1.0.7.9 | GWN7670, 1.0.29.7 |
 |---|---|---|---|
-| 1. Setup, MAC address | Partly: set up over v3, MAC address equals the one seen on the network. Label not compared | Partly: set up over v2c, MAC address equals the one seen on the network. Label not compared | Partly: three of them set up over v2c. MAC address not compared |
-| 2. Uptime | Open: read, but not compared with the web page | Open: read, but not compared with the web page | Open: read, but not compared with the web page |
+| 1. Setup, MAC address | Partly: set up over v3, MAC address matches the router's device list. Label not compared | Partly: set up over v2c, MAC address matches the router's device list. Label not compared | Partly: three of them set up over v2c, MAC addresses match the router's device list. Labels not compared |
+| 2. Uptime | Partly: matches the router's device list, see below | Partly: matches the router's device list, see below | Partly: matches the router's device list for three of them, see below |
 | 3. Unplugged cable | Open: someone has to unplug one | Open: someone has to unplug one | Open: someone has to unplug one |
 | 4. Throughput | Done, see below | Open: the test downloads did not pass through it | Done, see below |
 | 5. SNMP turned off | Open: changes a setting of the device | Open: changes a setting of the device | Open: changes a setting of the device |
 | 6. CPU load | Open | Open: reports no CPU load, so only its web page can show it | Open |
 | 7. Port turned off and on | Partly: port without a cable, see above. The internet port is not offered | Partly: port without a cable, see above | Open: changes a setting of the device |
+
+**Router's device list:** the web page of the GWN7003 lists all devices with MAC address and uptime. The uptimes the integration read agree with that list within 8 minutes. When the list was loaded is not known exactly, so a smaller difference could not be shown. The web page of each device was not opened.
 
 **Throughput:** three downloads of 300 MB each, with the counters of all ports read before and after. The ports on the way counted 4.5 to 6.9 % more than the download on the GWN7003 (sockets 9 and 4) and 5.0 to 5.6 % more on the GWN7670 (`eth1` and `eth0`). Packet headers and other traffic at the same time are included.
