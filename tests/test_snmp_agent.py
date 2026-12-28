@@ -15,7 +15,7 @@ import sys
 import pytest
 
 from custom_components.grandstream.backends import oids
-from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError
+from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, GwnWriteError
 from custom_components.grandstream.backends.snmp import PysnmpReader, SnmpBackend, SnmpConfig
 
 SNMPD = shutil.which("snmpd", path="/usr/sbin:/usr/bin:/sbin:/bin")
@@ -40,6 +40,9 @@ async def port(tmp_path: Path) -> AsyncGenerator[int]:
         "sysName test-device\n"
         "createUser reader SHA example-key AES example-key2\n"
         "rouser reader authpriv\n"
+        "rwcommunity example-writer\n"
+        "createUser writer SHA example-key AES example-key2\n"
+        "rwuser writer authpriv\n"
         "createUser norights SHA example-key AES example-key2\n"
     )
     assert SNMPD
@@ -141,5 +144,41 @@ async def test_bad_host() -> None:
     try:
         with pytest.raises(GwnConnectionError):
             await reader.scalar(oids.SYS_DESCR)
+    finally:
+        reader.close()
+
+
+KEYS = {"auth_key": "example-key", "priv_key": "example-key2"}
+# net-snmp does not change interfaces. snmpEnableAuthenTraps is also a number that is 1 or 2.
+SETTING = "1.3.6.1.2.1.11.30.0"
+
+
+@pytest.mark.parametrize(
+    ("config", "allowed"),
+    [
+        ({"version": "1", "community": "example-writer"}, True),
+        ({"version": "2c", "community": "example-writer"}, True),
+        ({**V3, **KEYS, "username": "writer"}, True),
+        ({"version": "1", "community": "example-secret"}, False),
+        ({"version": "2c", "community": "example-secret"}, False),
+        ({**V3, **KEYS}, False),
+    ],
+    ids=["v1", "v2c", "v3", "v1 read-only", "v2c read-only", "v3 read-only"],
+)
+async def test_write(port: int, config: dict, allowed: bool) -> None:
+    """A change arrives, and a user without write rights is told so."""
+    reader = await _reader(port=port, **config)
+    try:
+        before = await reader.get(SETTING)
+        assert before in (1, 2)
+        if allowed:
+            for value in (1, 2):
+                await reader.write(SETTING, value)
+                assert await reader.get(SETTING) == value
+        else:
+            with pytest.raises(GwnWriteError):
+                await reader.write(SETTING, 1 if before == 2 else 2)
+            assert await reader.get(SETTING) == before
+        assert await reader.get("1.3.9.1.0") is None
     finally:
         reader.close()

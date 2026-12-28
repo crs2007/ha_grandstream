@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to a device",
-        "description": "Turn on SNMP on the router, switch or access point first. This integration only reads from the device.",
+        "description": "Turn on SNMP on the router, switch or access point first. Nothing on it is changed unless you later choose ports to control in the options.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -35,7 +35,7 @@
           "community": "Community"
         },
         "data_description": {
-          "community": "Use the read-only community, never the write community."
+          "community": "Reading is enough. Only turning ports on and off needs the write community."
         }
       },
       "credentials": {
@@ -79,10 +79,12 @@
       "init": {
         "title": "Options",
         "data": {
-          "scan_interval": "Update interval"
+          "scan_interval": "Update interval",
+          "controlled_ports": "Ports to control"
         },
         "data_description": {
-          "scan_interval": "How often the device is read."
+          "scan_interval": "How often the device is read.",
+          "controlled_ports": "Each chosen port gets a switch that turns it on and off. Never choose a port that leads to Home Assistant or to the internet: once off, you may not be able to turn it on from here. A router's internet port is left out if the router names it. A switch does not tell which port leads to the router, so check that yourself."
         }
       }
     }
@@ -109,11 +111,25 @@
       "port_tx": {
         "name": "{port} sent"
       }
+    },
+    "switch": {
+      "port_enabled": {
+        "name": "{port} enabled"
+      }
     }
   },
   "exceptions": {
     "invalid_auth": {
       "message": "The device rejected the SNMP credentials."
+    },
+    "port_failed": {
+      "message": "The device did not confirm the change: {error}"
+    },
+    "port_is_uplink": {
+      "message": "This port carries the internet connection, so it is not turned off."
+    },
+    "port_refused": {
+      "message": "The device refused the change: {error}. Check that the SNMP user or community may write."
     },
     "update_failed": {
       "message": "Could not read the device: {error}"

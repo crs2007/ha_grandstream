@@ -10,6 +10,7 @@ from unittest.mock import patch
 from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -177,3 +178,59 @@ async def test_options(hass: HomeAssistant, router: FakeReader, entry: MockConfi
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.runtime_data.update_interval.total_seconds() == 60
+
+
+def _offered(result: Any) -> list[dict[str, str]] | None:
+    for field, selector in result["data_schema"].schema.items():
+        if field == "controlled_ports":
+            return selector.config["options"]
+    return None
+
+
+async def test_options_ports(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Ports are offered under the name the user knows; choosing one adds its switch."""
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    assert [e for e in registry.entities.values() if e.domain == "switch"] == []
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _offered(result) == [{"value": "eth0", "label": "ETH 0"}]
+    link = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{MAC}_port_eth0_link")
+    assert link
+    registry.async_update_entity(link, name="Printer")
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _offered(result) == [{"value": "eth0", "label": "Printer (ETH 0)"}]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"scan_interval": 60, "controlled_ports": ["eth0"]}
+    )
+    await hass.async_block_till_done()
+    assert entry.options == {"scan_interval": 60, "controlled_ports": ["eth0"]}
+    assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_port_eth0_enabled")
+
+
+async def test_options_uplink(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """The port with the internet connection is not offered."""
+    router.values[f"{oids.CIDR_DEFAULT_ROUTE_IF_INDEX}.192.0.2.254"] = 2
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _offered(await hass.config_entries.options.async_init(entry.entry_id)) is None
+
+
+async def test_options_of_silent_device(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Changing the interval while the device is silent does not lose the chosen ports."""
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"controlled_ports": ["eth0"]})
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    router.error = GwnConnectionError("no answer")
+    assert _offered(await hass.config_entries.options.async_init(entry.entry_id)) == [
+        {"value": "eth0", "label": "ETH 0"}
+    ]
+    await hass.config_entries.async_unload(entry.entry_id)
+    assert _offered(await hass.config_entries.options.async_init(entry.entry_id)) == [
+        {"value": "eth0", "label": "ETH 0"}
+    ]

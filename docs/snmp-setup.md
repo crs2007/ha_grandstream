@@ -11,13 +11,14 @@ Menu names differ by model and firmware, so look for a page or section called **
 
 ## With SNMP v3 (recommended)
 
-1. Turn on SNMP and add a v3 user with **read-only** access.
+1. Turn on SNMP and add a v3 user with **read-only** access, if the device offers the choice.
 2. Choose authentication and encryption. Prefer SHA over MD5 and AES over DES.
 3. Set two different keys of at least 8 characters.
 4. Enter the same values in Home Assistant.
 
 On GWN700x routers:
 
+- The manual shows no read-only choice for a v3 user, and on a GWN7003 a normal user could change a port. Keep the keys secret and the allowed source narrow.
 - The user belongs to a **group** of version SNMPv3 (tab Group Management). Keep both enabled.
 - Check the user's **Allowed Source IP**. The type *IP Address* allows only that one address, so a network address such as `192.168.1.0` allows no one. Enter the address of Home Assistant, or choose *IP Subnet* and enter the network with its prefix length, such as `192.168.1.0/24`.
 
@@ -26,10 +27,19 @@ If the source is not allowed, the router accepts the user and keys but refuses t
 ## With SNMP v2c or v1
 
 1. Turn on SNMP and set a **read** community that is hard to guess. Never keep `public`.
-2. If there is a write community, change or clear it. This integration never needs it.
+2. If there is a write community, change or clear it. This integration needs it only to turn ports on and off.
 3. If the device can limit SNMP to certain addresses, allow only Home Assistant.
 
 v1 and v2c send the community and all values unencrypted. Use them only on a network you trust.
+
+## To turn ports on and off
+
+The integration uses the same user or community for reading and writing, so it must be allowed to write:
+
+- **v3 (recommended):** use a user with write access.
+- **v2c or v1:** enter the write community in Home Assistant. Anyone who can listen on the network can read it and change the device, so prefer v3.
+
+In both cases, allow only the address of Home Assistant. Without write access everything else keeps working, and a switch reports that the device refused the change.
 
 ## Network
 

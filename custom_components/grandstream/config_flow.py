@@ -12,16 +12,19 @@ from homeassistant.config_entries import (
     SOURCE_REAUTH,
     SOURCE_RECONFIGURE,
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_USERNAME, UnitOfTime
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     TextSelector,
@@ -31,12 +34,13 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 import probatio as vol
 
-from .backends.base import DeviceIdentity, GwnAuthError, GwnConnectionError, GwnUnsupportedError
+from .backends.base import DeviceIdentity, GwnAuthError, GwnConnectionError, GwnError, GwnUnsupportedError
 from .backends.snmp import AUTH_PROTOCOLS, PRIV_PROTOCOLS, format_mac
 from .const import (
     CONF_AUTH_KEY,
     CONF_AUTH_PROTOCOL,
     CONF_COMMUNITY,
+    CONF_CONTROLLED_PORTS,
     CONF_PRIV_KEY,
     CONF_PRIV_PROTOCOL,
     CONF_SNMP_VERSION,
@@ -208,24 +212,54 @@ class GrandstreamConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class GrandstreamOptionsFlow(OptionsFlowWithReload):
-    """Change how often a device is read."""
+    """Change how often a device is read, and which ports can be turned off."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show the options."""
         if user_input is not None:
-            return self.async_create_entry(data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])})
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_SCAN_INTERVAL, default=int(DEFAULT_SCAN_INTERVAL.total_seconds())): NumberSelector(
-                    NumberSelectorConfig(
-                        min=MIN_SCAN_INTERVAL,
-                        max=MAX_SCAN_INTERVAL,
-                        unit_of_measurement=UnitOfTime.SECONDS,
-                        mode=NumberSelectorMode.BOX,
-                    )
+            return self.async_create_entry(
+                data={
+                    CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                    CONF_CONTROLLED_PORTS: user_input.get(CONF_CONTROLLED_PORTS, []),
+                }
+            )
+        fields: dict[vol.Marker, Any] = {
+            vol.Required(CONF_SCAN_INTERVAL, default=int(DEFAULT_SCAN_INTERVAL.total_seconds())): NumberSelector(
+                NumberSelectorConfig(
+                    min=MIN_SCAN_INTERVAL,
+                    max=MAX_SCAN_INTERVAL,
+                    unit_of_measurement=UnitOfTime.SECONDS,
+                    mode=NumberSelectorMode.BOX,
                 )
-            }
-        )
+            )
+        }
+        if ports := await self._async_port_options():
+            fields[vol.Optional(CONF_CONTROLLED_PORTS)] = SelectSelector(
+                SelectSelectorConfig(options=ports, multiple=True)
+            )
         return self.async_show_form(
-            step_id="init", data_schema=self.add_suggested_values_to_schema(schema, self.config_entry.options)
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), self.config_entry.options),
         )
+
+    async def _async_port_options(self) -> list[SelectOptionDict]:
+        """Return the ports to choose from. Chosen ones stay in the list, even while the device is silent."""
+        entry = self.config_entry
+        keys: list[str] = []
+        if entry.state is ConfigEntryState.LOADED:
+            try:
+                keys = await entry.runtime_data.async_get_controllable_ports()
+            except GwnError as err:
+                _LOGGER.debug("Could not read which ports can be controlled: %s", err)
+        keys += [key for key in entry.options.get(CONF_CONTROLLED_PORTS, []) if key not in keys]
+        return [SelectOptionDict(value=key, label=self._port_name(key)) for key in keys]
+
+    def _port_name(self, key: str) -> str:
+        """Return the name of a port, after the one the user gave to its link sensor."""
+        registry = er.async_get(self.hass)
+        entity_id = registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{self.config_entry.unique_id}_port_{key}_link"
+        )
+        entity = registry.async_get(entity_id) if entity_id else None
+        name = (entity and entity.original_name) or key
+        return f"{entity.name} ({name})" if entity and entity.name else name

@@ -8,6 +8,9 @@
       "port_rx": { "default": "mdi:download-network-outline" },
       "port_speed": { "default": "mdi:speedometer" },
       "port_tx": { "default": "mdi:upload-network-outline" }
+    },
+    "switch": {
+      "port_enabled": { "default": "mdi:ethernet", "state": { "off": "mdi:ethernet-off" } }
     }
   }
 }

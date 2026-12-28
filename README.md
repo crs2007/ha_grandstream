@@ -1,10 +1,10 @@
 # Grandstream Networking for Home Assistant
 
-Monitor Grandstream GWN routers, switches and access points from Home Assistant, directly over your own network. No GWN Manager, cloud account or controller is needed.
+Monitor Grandstream GWN routers, switches and access points, and turn their ports on and off, from Home Assistant, directly over your own network. No GWN Manager, cloud account or controller is needed.
 
 > **Early beta.** The integration has been tested against a real SNMP service and simulated devices, but **not yet on Grandstream hardware**. Reports from real devices are very welcome: see [Help to add your device](#help-to-add-your-device).
 
-> **Safe by design.** It only reads. It has no code that changes a setting on your device.
+> **Safe by design.** It only reads, unless you choose ports to control. Turning those on and off is the only setting it can change.
 
 [![HACS][hacs-badge]][hacs-url]
 [![Tests][tests-badge]][tests-url]
@@ -52,7 +52,10 @@ You need Home Assistant 2026.10.4 or newer.
 
 Add each router, switch and access point separately. If its address changes later, Home Assistant can follow it when it sees the device's DHCP request.
 
-The only option is the update interval: 15 to 600 seconds, 30 by default.
+Two settings are in the options of the device entry:
+
+- **Update interval:** 15 to 600 seconds, 30 by default.
+- **Ports to control:** none by default. See [Turn ports on and off](#turn-ports-on-and-off).
 
 ## Entities
 
@@ -62,12 +65,26 @@ The only option is the update interval: 15 to 600 seconds, 30 by default.
 | Uptime | Enabled | Start time of the device |
 | Link, per network port | Enabled | Named after the port, such as `GE 1` or `Port 4` |
 | Link speed, received, sent, per network port | Disabled | Enable the ones you need on the device page |
+| Switch, per chosen port | Only for ports you choose | Turns the port on and off |
 
 Virtual interfaces, such as bridges and tunnels, get no entities. If a device does not tell which socket a port is, the entity has the name of the interface, such as `ETH 0`. You can rename the entities.
 
 The icon of a link shows an RJ45 or an SFP socket. Devices do not report the type, so SFP is only recognized on the GWN7003 (sockets 10 and 11) and on ports with "SFP" in their name. All others show RJ45; you can change the icon in the settings of the entity.
 
 Received and sent need two readings, so they are unknown for the first interval after a start.
+
+## Turn ports on and off
+
+1. Give the SNMP user or community write access: see [docs/snmp-setup.md](docs/snmp-setup.md#to-turn-ports-on-and-off).
+2. Open the options of the device entry and choose the ports under **Ports to control**. Each gets a switch.
+
+The switch shows whether the port is turned on in the device's settings, not whether a cable is connected.
+
+> **Never choose a port that leads to Home Assistant.** After you turn it off, Home Assistant can't reach the device to turn it on again. You would have to use the device's web page through another port.
+
+On a router, the port that carries the internet connection is not offered, and the integration refuses to turn it off. This works only if the router names the port in its default route. Switches and access points don't name the port that leads to the router, and PPPoE and two internet connections are untested, so check the list yourself.
+
+This was tried on a single port of a GWN7003, without a cable. No switch or access point has been tested.
 
 ## Dashboard example
 
@@ -108,7 +125,7 @@ See [docs/troubleshooting.md](docs/troubleshooting.md).
 |---|---|
 | [grandstream_home](https://github.com/GrandstreamEngineering/grandstream_home) | Grandstream's own integration: door devices and network storage |
 | [ha_gwn_manager](https://github.com/digitalbirdo/ha_gwn_manager) | Networks run by GWN Manager or GWN.Cloud |
-| This project | Direct monitoring without a controller |
+| This project | Direct monitoring and port control without a controller |
 
 ## Help to add your device
 

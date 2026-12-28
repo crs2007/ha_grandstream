@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.grandstream.backends.base import GwnError
+from custom_components.grandstream.backends.base import GwnError, GwnWriteError
 from custom_components.grandstream.backends.snmp import SnmpValue
 from custom_components.grandstream.const import DOMAIN
 
@@ -40,6 +40,9 @@ class FakeReader:
         self.values = values
         self.error: GwnError | None = None
         self.closed = 0
+        self.writes: list[tuple[str, int]] = []
+        self.refuses = False
+        self.forgets = False
 
     async def walk(self, oid: str) -> dict[str, SnmpValue]:
         """Return everything below oid."""
@@ -50,6 +53,22 @@ class FakeReader:
     async def scalar(self, oid: str) -> SnmpValue | None:
         """Return the first value below oid."""
         return next(iter((await self.walk(oid)).values()), None)
+
+    async def get(self, oid: str) -> SnmpValue | None:
+        """Return the value of one object."""
+        if self.error:
+            raise self.error
+        return self.values.get(oid)
+
+    async def write(self, oid: str, value: int) -> None:
+        """Change a value, unless the device refuses or forgets it."""
+        if self.error:
+            raise self.error
+        if self.refuses:
+            raise GwnWriteError("noAccess")
+        self.writes.append((oid, value))
+        if not self.forgets:
+            self.values[oid] = value
 
     def close(self) -> None:
         """Count how often the connection was released."""

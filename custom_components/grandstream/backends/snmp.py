@@ -1,9 +1,11 @@
 # SPDX-FileCopyrightText: 2027 Sharon (crs2007)
 # SPDX-License-Identifier: MIT
-"""Read-only SNMP backend."""
+"""SNMP backend. The only thing it ever writes is whether a port is enabled."""
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 import re
 from typing import Any, Protocol
@@ -25,7 +27,9 @@ from pysnmp.hlapi.v3arch.asyncio import (
     SnmpEngine,
     UdpTransportTarget,
     UsmUserData,
+    get_cmd,
     next_cmd,
+    set_cmd,
 )
 from pysnmp.proto import errind, rfc1902, rfc1905
 from pysnmp.smi import view
@@ -37,7 +41,10 @@ from .base import (
     GwnAuthError,
     GwnBackend,
     GwnConnectionError,
+    GwnError,
     GwnUnsupportedError,
+    GwnUplinkError,
+    GwnWriteError,
     PortStatus,
 )
 
@@ -70,6 +77,8 @@ _AUTH_ERRORS = (
 _NO_SUCH_NAME = 2  # SNMP v1: the end of the device's data
 _ACCESS_DENIED = (6, 16)  # noAccess, authorizationError: valid credentials without read rights
 
+_UP, _DOWN = 1, 2  # ifAdminStatus
+
 _ETHERNET = (6, 117)  # ethernetCsmacd, and gigabitEthernet of older devices
 # Routers and access points say that nearly every interface is Ethernet and has a connector,
 # so the names that Linux and Grandstream give to internal interfaces are left out here.
@@ -100,13 +109,19 @@ class SnmpConfig:
 
 
 class SnmpReader(Protocol):
-    """Reads parts of a device's SNMP data."""
+    """Access to a device's SNMP data."""
 
     async def walk(self, oid: str) -> dict[str, SnmpValue]:
         """Return everything below oid, keyed by the rest of the identifier."""
 
     async def scalar(self, oid: str) -> SnmpValue | None:
         """Return the single value below oid, or None if the device has none."""
+
+    async def get(self, oid: str) -> SnmpValue | None:
+        """Return the value of exactly this object, or None if the device has none."""
+
+    async def write(self, oid: str, value: int) -> None:
+        """Set a number. Raises GwnWriteError if the device refuses."""
 
     def close(self) -> None:
         """Release the connection."""
@@ -145,6 +160,7 @@ class PysnmpReader:
         # one would mix up devices and keep using an old password after it was changed.
         self._engine = _build_engine()
         self._target: UdpTransportTarget | None = None
+        self._lock = asyncio.Lock()  # a change must not run next to a poll: see above
         self._auth: CommunityData | UsmUserData
         if config.version == "3":
             self._auth = UsmUserData(
@@ -157,27 +173,33 @@ class PysnmpReader:
         else:
             self._auth = CommunityData(config.community, mpModel=0 if config.version == "1" else 1)
 
-    async def _next(self, oid: str) -> tuple[str, SnmpValue] | None:
-        """Return the object after oid, or None at the end."""
+    async def _send(self, command: Callable[..., Any], oid: str, *value: Any) -> tuple[Any, Any]:
+        """Send one request and return the status and the values of the answer."""
         try:
-            if self._target is None:
-                self._target = await UdpTransportTarget.create(
-                    (self._config.host, self._config.port), timeout=TIMEOUT, retries=RETRIES
+            async with self._lock:
+                if self._target is None:
+                    self._target = await UdpTransportTarget.create(
+                        (self._config.host, self._config.port), timeout=TIMEOUT, retries=RETRIES
+                    )
+                error, status, _, binds = await command(
+                    self._engine,
+                    self._auth,
+                    self._target,
+                    ContextData(),
+                    ObjectType(ObjectIdentity(oid), *value),
+                    lookupMib=False,
                 )
-            error, status, _, binds = await next_cmd(
-                self._engine,
-                self._auth,
-                self._target,
-                ContextData(),
-                ObjectType(ObjectIdentity(oid)),
-                lookupMib=False,
-            )
         except Exception as err:  # pysnmp raises many unrelated types, for example on a bad host name
             raise GwnConnectionError(f"{type(err).__name__}: {err}") from err
         if error:
             if isinstance(error, _AUTH_ERRORS):
                 raise GwnAuthError(str(error))
             raise GwnConnectionError(str(error))
+        return status, binds
+
+    async def _read(self, command: Callable[..., Any], oid: str) -> tuple[str, SnmpValue] | None:
+        """Return the name and value that the device answers, or None if there is nothing."""
+        status, binds = await self._send(command, oid)
         if int(status) == _NO_SUCH_NAME:
             return None
         if int(status) in _ACCESS_DENIED:
@@ -196,7 +218,7 @@ class PysnmpReader:
         prefix = f"{oid}."
         result: dict[str, SnmpValue] = {}
         current = oid
-        while (found := await self._next(current)) and found[0].startswith(prefix):
+        while (found := await self._read(next_cmd, current)) and found[0].startswith(prefix):
             name, value = found
             suffix = name[len(prefix) :]
             if suffix in result:
@@ -207,8 +229,19 @@ class PysnmpReader:
 
     async def scalar(self, oid: str) -> SnmpValue | None:
         """Return the single value below oid, or None if the device has none."""
-        found = await self._next(oid)
+        found = await self._read(next_cmd, oid)
         return found[1] if found and found[0].startswith(f"{oid}.") else None
+
+    async def get(self, oid: str) -> SnmpValue | None:
+        """Return the value of exactly this object, or None if the device has none."""
+        found = await self._read(get_cmd, oid)
+        return found[1] if found else None
+
+    async def write(self, oid: str, value: int) -> None:
+        """Set a number. Raises GwnWriteError if the device refuses."""
+        status, _ = await self._send(set_cmd, oid, rfc1902.Integer32(value))
+        if int(status):
+            raise GwnWriteError(status.prettyPrint())
 
     def close(self) -> None:
         """Release the connection."""
@@ -240,6 +273,10 @@ def _number(value: SnmpValue | None) -> int | None:
     return value if isinstance(value, int) else None
 
 
+def _interface_name(index: str, name: SnmpValue | None, description: SnmpValue | None) -> str:
+    return text(name) or text(description) or f"Interface {index}"
+
+
 def _is_physical(name: str, kind: SnmpValue | None, connector: SnmpValue | None) -> bool:
     """Return True for a network port. Switches do not report whether there is a connector."""
     return kind in _ETHERNET and connector in (1, None) and not _INTERNAL.match(name)
@@ -261,11 +298,12 @@ def _number_sockets(ports: dict[str, PortStatus], macs: dict[str, str | None], p
 
 
 class SnmpBackend(GwnBackend):
-    """Reads routers, switches and access points over SNMP."""
+    """Reads routers, switches and access points over SNMP, and turns their ports on and off."""
 
     def __init__(self, reader: SnmpReader) -> None:
         """Use the given reader."""
         self._reader = reader
+        self._interfaces: dict[str, tuple[str, str]] = {}  # key of a port: its number and name
 
     async def async_probe(self) -> DeviceIdentity:
         """Identify the device."""
@@ -317,6 +355,7 @@ class SnmpBackend(GwnBackend):
         descriptions = await walk(oids.IF_DESCR)
         names = await walk(oids.IF_NAME)
         types = await walk(oids.IF_TYPE)
+        settings = await walk(oids.IF_ADMIN_STATUS)
         states = await walk(oids.IF_OPER_STATUS)
         speeds = await walk(oids.IF_HIGH_SPEED)
         connectors = await walk(oids.IF_CONNECTOR_PRESENT)
@@ -331,7 +370,7 @@ class SnmpBackend(GwnBackend):
         ports: dict[str, PortStatus] = {}
         indexes: dict[str, str] = {}
         for index, state in states.items():
-            name = text(names.get(index)) or text(descriptions.get(index)) or f"Interface {index}"
+            name = _interface_name(index, names.get(index), descriptions.get(index))
             key = name if name not in ports else f"{name}_{index}"
             indexes[key] = index
             ports[key] = PortStatus(
@@ -343,7 +382,9 @@ class SnmpBackend(GwnBackend):
                 rx_bytes=_number(received.get(index)),
                 tx_bytes=_number(sent.get(index)),
                 counter_bits=bits,
+                enabled={_UP: True, _DOWN: False}.get(_number(settings.get(index)) or 0),
             )
+        self._interfaces = {key: (index, ports[key].name) for key, index in indexes.items()}
         for name, port in ports.items():
             # A GWN7003 lists its ports as eth0.1, eth0.2 ... below an eth0 that is always up without a speed.
             if port.link and port.speed_mbps == 0 and any(key.startswith(f"{name}.") for key in ports):
@@ -351,6 +392,28 @@ class SnmpBackend(GwnBackend):
                 macs = {key: format_mac(addresses.get(index)) for key, index in indexes.items()}
                 return _number_sockets(ports, macs, name)
         return ports
+
+    async def async_get_uplinks(self) -> set[str]:
+        """Return the ports that a default route uses. Switches do not tell theirs."""
+        routes = await self._reader.walk(oids.CIDR_DEFAULT_ROUTE_IF_INDEX)
+        numbers = {str(number) for number in routes.values()}
+        return {key for key, (index, _) in self._interfaces.items() if index in numbers}
+
+    async def async_set_port_enabled(self, key: str, enabled: bool) -> None:
+        """Turn a port on or off."""
+        if key not in self._interfaces:
+            raise GwnError("The device does not list this port")
+        index, name = self._interfaces[key]
+        # Interface numbers can change when the device restarts: never touch another port by mistake.
+        now = await self._reader.get(f"{oids.IF_NAME}.{index}"), await self._reader.get(f"{oids.IF_DESCR}.{index}")
+        if _interface_name(index, *now) != name:
+            raise GwnError("The device has renumbered its ports")
+        if not enabled and key in await self.async_get_uplinks():
+            raise GwnUplinkError(name)
+        oid, value = f"{oids.IF_ADMIN_STATUS}.{index}", _UP if enabled else _DOWN
+        await self._reader.write(oid, value)
+        if await self._reader.get(oid) != value:
+            raise GwnWriteError("The device did not keep the change")
 
     def close(self) -> None:
         """Release the connection."""

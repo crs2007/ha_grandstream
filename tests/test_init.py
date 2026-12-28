@@ -7,7 +7,9 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.icon import async_get_icons
@@ -212,3 +214,57 @@ async def test_diagnostics(hass: HomeAssistant, router: FakeReader, entry: MockC
     assert [port["key"] for port in result["ports"]] == ["lo", "eth0", "br-lan"]
     for private in ("192.0.2.1", "example-secret", MAC, "EXAMPLE0001", "Example router"):
         assert private not in str(result)
+
+
+async def _switch(hass: HomeAssistant, entry: MockConfigEntry, action: str) -> None:
+    entity_id = er.async_get(hass).async_get_entity_id("switch", DOMAIN, f"{MAC}_port_eth0_enabled")
+    await hass.services.async_call("switch", action, {"entity_id": entity_id}, blocking=True)
+    await hass.async_block_till_done()
+
+
+async def test_port_switch(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """A chosen port can be turned off and on; virtual interfaces never can."""
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"controlled_ports": ["eth0", "br-lan"]})
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    switches = [e for e in er.async_entries_for_config_entry(registry, entry.entry_id) if e.domain == "switch"]
+    assert [(e.unique_id, e.original_name) for e in switches] == [(f"{MAC}_port_eth0_enabled", "ETH 0 enabled")]
+    assert switches[0].entity_category is EntityCategory.CONFIG
+
+    assert _state(hass, "switch", "port_eth0_enabled") == "on"
+    await _switch(hass, entry, "turn_off")
+    assert _state(hass, "switch", "port_eth0_enabled") == "off"
+    await _switch(hass, entry, "turn_on")
+    assert _state(hass, "switch", "port_eth0_enabled") == "on"
+    oid = f"{oids.IF_ADMIN_STATUS}.2"
+    assert router.writes == [(oid, 2), (oid, 1)]
+
+    # A port that is no longer chosen loses its switch, and keeps its other entities.
+    hass.config_entries.async_update_entry(entry, options={"controlled_ports": []})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_port_eth0_enabled") is None
+    assert _state(hass, "binary_sensor", "port_eth0_link") == "on"
+
+
+@pytest.mark.parametrize("problem", ["port_failed", "port_is_uplink", "port_refused"])
+async def test_port_switch_fails(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry, problem: str) -> None:
+    """The user learns why a port did not change, and is not asked for new credentials."""
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"controlled_ports": ["eth0"]})
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    if problem == "port_failed":
+        router.error = GwnAuthError("authorizationError")
+    elif problem == "port_is_uplink":
+        router.values[f"{oids.CIDR_DEFAULT_ROUTE_IF_INDEX}.192.0.2.254"] = 2
+    else:
+        router.refuses = True
+    with pytest.raises(HomeAssistantError) as caught:
+        await _switch(hass, entry, "turn_off")
+    assert caught.value.translation_key == problem
+    assert router.writes == []
+    assert _state(hass, "switch", "port_eth0_enabled") == "on"
+    assert hass.config_entries.flow.async_progress() == []

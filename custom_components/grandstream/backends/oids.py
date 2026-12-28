@@ -21,6 +21,7 @@ HR_SYSTEM_UPTIME: Final = "1.3.6.1.2.1.25.1.1"
 IF_DESCR: Final = "1.3.6.1.2.1.2.2.1.2"
 IF_TYPE: Final = "1.3.6.1.2.1.2.2.1.3"
 IF_PHYS_ADDRESS: Final = "1.3.6.1.2.1.2.2.1.6"
+IF_ADMIN_STATUS: Final = "1.3.6.1.2.1.2.2.1.7"
 IF_OPER_STATUS: Final = "1.3.6.1.2.1.2.2.1.8"
 IF_IN_OCTETS: Final = "1.3.6.1.2.1.2.2.1.10"
 IF_OUT_OCTETS: Final = "1.3.6.1.2.1.2.2.1.16"
@@ -29,6 +30,10 @@ IF_HC_IN_OCTETS: Final = "1.3.6.1.2.1.31.1.1.1.6"
 IF_HC_OUT_OCTETS: Final = "1.3.6.1.2.1.31.1.1.1.10"
 IF_HIGH_SPEED: Final = "1.3.6.1.2.1.31.1.1.1.15"
 IF_CONNECTOR_PRESENT: Final = "1.3.6.1.2.1.31.1.1.1.17"
+
+# IP-FORWARD-MIB (RFC 2096): the interface of the default route, without the next hop at the end.
+# Not the older table of RFC 1213: a GWN7711P gives 1 there for every route, which is no answer but looks like GE 1.
+CIDR_DEFAULT_ROUTE_IF_INDEX: Final = "1.3.6.1.2.1.4.24.4.1.5.0.0.0.0.0.0.0.0"
 
 # BRIDGE-MIB (RFC 4188): the address a switch identifies itself with
 DOT1D_BASE_BRIDGE_ADDRESS: Final = "1.3.6.1.2.1.17.1.1"

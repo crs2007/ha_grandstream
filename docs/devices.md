@@ -23,6 +23,8 @@
 | WAN address, link and traffic | Yes, through the default route (see below) | – | – |
 | WAN table of Grandstream's MIB | **No** | – | – |
 | PoE, temperature | No | No | No |
+| Port turned on or off | Yes | Yes | Not checked |
+| Port of the default route | Yes | No | Not a port, but a bridge |
 
 ## What is known to be missing
 
@@ -30,6 +32,15 @@
 - **WAN state:** the GWN7003 returns nothing for the WAN table of Grandstream's MIB. Its default route names the WAN interface instead (`eth0.4` on the recorded one), whose link, speed and counters are in the standard interface table. Grandstream's "Device IPv4" is the address of that interface. This does not tell whether the internet works behind it, and it is untested with two WANs or PPPoE.
 - **Router and access point interfaces:** the GWN7003 and GWN7670 mark almost all interfaces as physical, including virtual ones, so known internal names are left out. On the GWN7003, `eth0` is always up without a speed and carries the ports. The sockets have consecutive MAC addresses that start with the one of `eth0`: sockets 1 to 5 are `eth0.9` to `eth0.13`, 6 to 10 are `eth0.1` to `eth0.5`, and 11 is `ae_wan`. Links and the web page confirm sockets 2, 3, 4, 9 and 11; the others follow from the addresses. `eth0.6` and `eth0.7` share the dummy address `00:aa:bb:01:23:40` and are not sockets. A port whose MAC address was changed by the user keeps its interface name.
 - **Access point clients:** on the GWN7670 the columns are one place further than in Grandstream's MIB (January 2026): 1 is a row number, 2 the MAC address, 3 the IP address, and so on.
+
+## Turning ports on and off
+
+The integration writes `ifAdminStatus` of the standard interface table (1 is on, 2 is off) and reads it back.
+
+- **GWN7003, firmware 1.0.11.63, 2026-12-28:** `eth0.13` was turned off and on over v3, without a cable. The router accepted both and kept "off" for the 10 seconds until it was turned on. Not checked: the effect on a connected device, whether the setting survives a restart, and whether the web page shows it.
+- **Switches and access points:** not tested.
+
+The port of the default route is not turned off. The GWN7003 names it (`eth0.4` on the recorded one). The GWN7711P does not tell its port to the router: its old route table gives interface 1 for every route and for its own address, so that table is not used, and its list of learned addresses is empty.
 
 ## Hardware checklist
 
@@ -41,3 +52,4 @@ Run this for each model before a stable release, and record model, firmware and 
 4. Throughput is close to a known download.
 5. With SNMP turned off, Online is off and the log has one line. Everything recovers after turning it on.
 6. The device's CPU load does not rise visibly within an hour.
+7. A switch turns off a port with a connected device, the device loses its link, and it comes back after turning the port on. Note whether the setting survives a restart. On a router, the internet port is not offered in the options.

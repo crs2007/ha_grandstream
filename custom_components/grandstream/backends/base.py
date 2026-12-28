@@ -24,6 +24,14 @@ class GwnUnsupportedError(GwnError):
     """The device answers, but is not a Grandstream networking device."""
 
 
+class GwnWriteError(GwnError):
+    """The device refused to change a setting, or did not keep the change."""
+
+
+class GwnUplinkError(GwnWriteError):
+    """The port carries the internet connection, so it is not turned off."""
+
+
 @dataclass(frozen=True, slots=True)
 class DeviceIdentity:
     """What stays the same for a device between restarts."""
@@ -48,6 +56,7 @@ class PortStatus:
     tx_bytes: int | None
     counter_bits: int
     number: int | None = None  # of the socket, if the device tells it
+    enabled: bool | None = None  # the setting, not the link: a port without a cable can be enabled
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +77,14 @@ class GwnBackend(ABC):
     @abstractmethod
     async def async_get_status(self) -> DeviceStatus:
         """Read the current state. Raises a GwnError if the device does not answer."""
+
+    @abstractmethod
+    async def async_get_uplinks(self) -> set[str]:
+        """Return the keys of the ports with the internet connection, as far as the device tells."""
+
+    @abstractmethod
+    async def async_set_port_enabled(self, key: str, enabled: bool) -> None:
+        """Turn a port on or off. Raises a GwnError if the device does not confirm the change."""
 
     @abstractmethod
     def close(self) -> None:

@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""Turns ports on and off, but only those chosen in the options."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .backends.base import PortStatus
+from .const import CONF_CONTROLLED_PORTS
+from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
+from .entity import GrandstreamPortEntity, async_add_port_entities
+
+PARALLEL_UPDATES = 1
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: GrandstreamConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
+    """Add a switch for each chosen port."""
+    coordinator = entry.runtime_data
+    chosen = entry.options.get(CONF_CONTROLLED_PORTS, [])
+    async_add_port_entities(
+        entry, async_add_entities, lambda port: [PortSwitch(coordinator, port)] if port.key in chosen else []
+    )
+
+
+class PortSwitch(GrandstreamPortEntity, SwitchEntity):
+    """Whether a port is enabled; its link is a separate entity."""
+
+    # A setting, so that "turn off everything in this area" does not reach it.
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "port_enabled"
+
+    def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus) -> None:
+        """Initialize the switch."""
+        super().__init__(coordinator, port, "enabled")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the setting of the port."""
+        return self.coordinator.data.ports[self._port_key].enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable the port."""
+        await self.coordinator.async_set_port_enabled(self._port_key, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable the port."""
+        await self.coordinator.async_set_port_enabled(self._port_key, False)

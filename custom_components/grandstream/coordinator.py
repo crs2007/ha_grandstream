@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import logging
 from time import monotonic
@@ -14,11 +14,20 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .backends.base import DeviceIdentity, DeviceStatus, GwnAuthError, GwnBackend, GwnError, PortStatus
+from .backends.base import (
+    DeviceIdentity,
+    DeviceStatus,
+    GwnAuthError,
+    GwnBackend,
+    GwnError,
+    GwnUplinkError,
+    GwnWriteError,
+    PortStatus,
+)
 from .backends.snmp import PysnmpReader, SnmpBackend, SnmpConfig
 from .const import (
     CONF_AUTH_KEY,
@@ -142,6 +151,34 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
                 tx=counter_rate(old.tx_bytes, port.tx_bytes, port.counter_bits, now - then),
             )
         return rates
+
+    async def async_get_controllable_ports(self) -> list[str]:
+        """Return the ports that may get a switch: not the one with the internet connection."""
+        uplinks = await self._backend.async_get_uplinks()
+        return [
+            key
+            for key, port in self.data.ports.items()
+            if port.physical and port.enabled is not None and key not in uplinks
+        ]
+
+    async def async_set_port_enabled(self, key: str, enabled: bool) -> None:
+        """Turn a port on or off and show the result."""
+        try:
+            await self._backend.async_set_port_enabled(key, enabled)
+        except GwnError as err:
+            # Never ask for new credentials here: they still work for reading.
+            reason = "port_failed"
+            if isinstance(err, GwnUplinkError):
+                reason = "port_is_uplink"
+            elif isinstance(err, GwnWriteError):
+                reason = "port_refused"
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key=reason, translation_placeholders={"error": str(err)}
+            ) from err
+        if port := self.data.ports.get(key):
+            ports = {**self.data.ports, key: replace(port, enabled=enabled)}
+            self.async_set_updated_data(replace(self.data, ports=ports))
+        await self.async_request_refresh()  # the link follows the setting
 
     @staticmethod
     def _translate(err: GwnError) -> Exception:

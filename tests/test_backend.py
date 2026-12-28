@@ -7,7 +7,13 @@ from __future__ import annotations
 import pytest
 
 from custom_components.grandstream.backends import oids
-from custom_components.grandstream.backends.base import GwnUnsupportedError
+from custom_components.grandstream.backends.base import (
+    GwnConnectionError,
+    GwnError,
+    GwnUnsupportedError,
+    GwnUplinkError,
+    GwnWriteError,
+)
 from custom_components.grandstream.backends.snmp import SnmpBackend, format_mac, text
 from custom_components.grandstream.coordinator import counter_rate
 
@@ -120,6 +126,7 @@ async def test_status() -> None:
     assert list(status.ports) == ["lo", "eth0", "br-lan"]
     eth0 = status.ports["eth0"]
     assert (eth0.physical, eth0.link, eth0.speed_mbps) == (True, True, 1000)
+    assert [port.enabled for port in status.ports.values()] == [True, True, False]
     assert (eth0.rx_bytes, eth0.tx_bytes, eth0.counter_bits) == (1000000, 2000000, 64)
     assert (status.ports["br-lan"].physical, status.ports["br-lan"].link) == (False, False)
 
@@ -233,3 +240,70 @@ async def test_status_of_simple_device() -> None:
     assert status.ports["port"].counter_bits == 32
     assert (status.ports["port"].rx_bytes, status.ports["port"].tx_bytes) == (5, 6)
     assert status.ports["port_2"].link is None
+    assert status.ports["port"].enabled is None
+
+
+ADMIN = f"{oids.IF_ADMIN_STATUS}.2"
+
+
+async def _backend() -> tuple[SnmpBackend, FakeReader]:
+    reader = FakeReader(load_walk("router_synthetic.snmp"))
+    backend = SnmpBackend(reader)
+    await backend.async_get_status()
+    return backend, reader
+
+
+async def test_set_port() -> None:
+    """Only the setting of the chosen port is written."""
+    backend, reader = await _backend()
+    await backend.async_set_port_enabled("eth0", False)
+    assert (await backend.async_get_status()).ports["eth0"].enabled is False
+    await backend.async_set_port_enabled("eth0", True)
+    assert (await backend.async_get_status()).ports["eth0"].enabled is True
+    assert reader.writes == [(ADMIN, 2), (ADMIN, 1)]
+
+
+async def test_uplink_stays_on() -> None:
+    """The port with the internet connection can be turned on, but not off."""
+    backend, reader = await _backend()
+    assert await backend.async_get_uplinks() == set()
+    reader.values[f"{oids.CIDR_DEFAULT_ROUTE_IF_INDEX}.192.0.2.254"] = 2
+    assert await backend.async_get_uplinks() == {"eth0"}
+    with pytest.raises(GwnUplinkError):
+        await backend.async_set_port_enabled("eth0", False)
+    assert reader.writes == []
+    await backend.async_set_port_enabled("eth0", True)
+    assert reader.writes == [(ADMIN, 1)]
+
+
+async def test_other_routes_are_no_uplink() -> None:
+    """A route to a network inside does not count, nor does the old table, where a GWN7711P always says 1."""
+    backend, reader = await _backend()
+    reader.values["1.3.6.1.2.1.4.24.4.1.5.10.0.0.0.255.0.0.0.0.0.0.0.0"] = 2
+    reader.values["1.3.6.1.2.1.4.21.1.2.0.0.0.0"] = 2
+    assert await backend.async_get_uplinks() == set()
+
+
+async def test_renumbered_port() -> None:
+    """After a restart the number may belong to another port, which must not be touched."""
+    backend, reader = await _backend()
+    reader.values[f"{oids.IF_NAME}.2"] = b"eth1"
+    with pytest.raises(GwnError, match="renumbered"):
+        await backend.async_set_port_enabled("eth0", False)
+    assert reader.writes == []
+
+
+async def test_set_port_fails() -> None:
+    """Every way in which a device does not follow is an error."""
+    backend, reader = await _backend()
+    with pytest.raises(GwnError, match="does not list"):
+        await backend.async_set_port_enabled("eth9", False)
+    reader.forgets = True
+    with pytest.raises(GwnWriteError, match="did not keep"):
+        await backend.async_set_port_enabled("eth0", False)
+    reader.refuses = True
+    with pytest.raises(GwnWriteError, match="noAccess"):
+        await backend.async_set_port_enabled("eth0", False)
+    reader.error = GwnConnectionError("no answer")
+    with pytest.raises(GwnConnectionError):
+        await backend.async_set_port_enabled("eth0", False)
