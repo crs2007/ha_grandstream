@@ -93,7 +93,7 @@
         "name": "מחובר"
       },
       "port_link": {
-        "name": "{port} קישור"
+        "name": "{port}"
       }
     },
     "sensor": {

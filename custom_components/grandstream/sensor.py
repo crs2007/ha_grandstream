@@ -27,7 +27,7 @@ PARALLEL_UPDATES = 0
 
 @dataclass(frozen=True, kw_only=True)
 class PortSensorDescription(SensorEntityDescription):
-    """How to read a value of an interface."""
+    """How to read a value of a port."""
 
     value_fn: Callable[[PortStatus, PortRates], float | None]
 
@@ -94,7 +94,7 @@ class UptimeSensor(GrandstreamEntity, SensorEntity):
 
 
 class PortSensor(GrandstreamPortEntity, SensorEntity):
-    """A value of one interface; created disabled because a switch has dozens."""
+    """A value of one port; created disabled because a switch has dozens."""
 
     _attr_entity_registry_enabled_default = False
     entity_description: PortSensorDescription

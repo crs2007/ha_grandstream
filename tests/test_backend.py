@@ -157,6 +157,29 @@ async def test_physical_ports(name: str, kind: int | None, connector: int | None
     assert status.ports[name].physical is expected
 
 
+@pytest.mark.parametrize(
+    ("link", "speed", "child", "expected"),
+    [
+        (1, 0, b"eth0.4", False),  # GWN7003: always up, without a speed, above the real ports
+        (1, 1000, b"eth0.4", True),
+        (2, 0, b"eth0.4", True),
+        (1, 0, b"eth1", True),
+    ],
+)
+async def test_parent_of_ports(link: int, speed: int, child: bytes, expected: bool) -> None:
+    """The interface that carries the ports is not a port itself."""
+    values: dict = {}
+    for index, name, state, mbps in ((1, b"eth0", link, speed), (2, child, 1, 1000)):
+        values |= {
+            f"{oids.IF_DESCR}.{index}": name,
+            f"{oids.IF_TYPE}.{index}": 6,
+            f"{oids.IF_OPER_STATUS}.{index}": state,
+            f"{oids.IF_HIGH_SPEED}.{index}": mbps,
+        }
+    status = await SnmpBackend(FakeReader(values)).async_get_status()
+    assert [port.physical for port in status.ports.values()] == [expected, True]
+
+
 async def test_status_of_simple_device() -> None:
     """Small counters, missing names, equal names and unknown states work."""
     status = await SnmpBackend(

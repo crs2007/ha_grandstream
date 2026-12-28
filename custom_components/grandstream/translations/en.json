@@ -93,7 +93,7 @@
         "name": "Online"
       },
       "port_link": {
-        "name": "{port} link"
+        "name": "{port}"
       }
     },
     "sensor": {

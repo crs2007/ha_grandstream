@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from typing import Any, Protocol
 
@@ -324,6 +324,10 @@ class SnmpBackend(GwnBackend):
                 tx_bytes=_number(sent.get(index)),
                 counter_bits=bits,
             )
+        for name, port in ports.items():
+            # A GWN7003 lists its ports as eth0.1, eth0.2 ... below an eth0 that is always up without a speed.
+            if port.link and port.speed_mbps == 0 and any(key.startswith(f"{name}.") for key in ports):
+                ports[name] = replace(port, physical=False)
         return ports
 
     def close(self) -> None:

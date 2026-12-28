@@ -48,16 +48,14 @@ class OnlineSensor(GrandstreamEntity, BinarySensorEntity):
 
 
 class LinkSensor(GrandstreamPortEntity, BinarySensorEntity):
-    """Whether an interface has a link."""
+    """Whether a port has a link; the main entity of a port, so it carries only the port's name."""
 
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "port_link"
 
     def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus) -> None:
-        """Initialize the sensor; virtual interfaces start disabled."""
+        """Initialize the sensor."""
         super().__init__(coordinator, port, "link")
-        self._attr_entity_registry_enabled_default = port.physical
 
     @property
     def is_on(self) -> bool | None:

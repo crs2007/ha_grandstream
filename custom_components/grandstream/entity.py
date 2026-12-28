@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+import re
 
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
@@ -15,6 +16,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .backends.base import PortStatus
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
+
+
+def port_label(name: str) -> str:
+    """Return a readable port name: "eth0.4" becomes "ETH 0.4", "GE 1" stays as it is."""
+    return re.sub(r"^([a-z]+)(?=\d)", lambda match: f"{match[1].upper()} ", name)
 
 
 class GrandstreamEntity(CoordinatorEntity[GrandstreamCoordinator]):
@@ -39,17 +45,17 @@ class GrandstreamEntity(CoordinatorEntity[GrandstreamCoordinator]):
 
 
 class GrandstreamPortEntity(GrandstreamEntity):
-    """An entity of one network interface."""
+    """An entity of one network port."""
 
     def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus, key: str) -> None:
-        """Attach the entity to its interface."""
+        """Attach the entity to its port."""
         super().__init__(coordinator, f"port_{port.key}_{key}")
         self._port_key = port.key
-        self._attr_translation_placeholders = {"port": port.key}
+        self._attr_translation_placeholders = {"port": port_label(port.key)}
 
     @property
     def available(self) -> bool:
-        """Return False while the device does not list the interface."""
+        """Return False while the device does not list the port."""
         return super().available and self._port_key in self.coordinator.data.ports
 
 
@@ -59,13 +65,13 @@ def async_add_port_entities(
     async_add_entities: AddConfigEntryEntitiesCallback,
     create: Callable[[PortStatus], Iterable[Entity]],
 ) -> None:
-    """Add entities for all interfaces, now and whenever a new one appears."""
+    """Add entities for all network ports, now and whenever a new one appears."""
     coordinator = entry.runtime_data
     known: set[str] = set()
 
     @callback
     def add_new() -> None:
-        new = [port for key, port in coordinator.data.ports.items() if key not in known]
+        new = [port for key, port in coordinator.data.ports.items() if port.physical and key not in known]
         if new:
             known.update(port.key for port in new)
             async_add_entities(entity for port in new for entity in create(port))

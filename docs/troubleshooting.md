@@ -8,7 +8,7 @@
 | "A different device answers at this address" | The address was given to another device. Use **Reconfigure** to enter the new one. |
 | Model or firmware is empty | The device does not offer it in the expected place. A recording helps to fix this. |
 | Received and sent are unknown | Normal for one interval after a start, and after the device restarts. |
-| No link entity for a port | The device may not report physical ports. Check the disabled entities on the device page. |
+| No link entity for a port | The device may describe its ports differently. Download the diagnostics, which list every interface, and open a device support issue. |
 
 ## Check SNMP without Home Assistant
 

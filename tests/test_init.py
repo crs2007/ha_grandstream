@@ -17,8 +17,11 @@ from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError
 from custom_components.grandstream.const import DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
+from custom_components.grandstream.entity import port_label
 
 from .conftest import MAC, FakeReader
+
+PORT_KEYS = ("link", "speed", "rx", "tx")
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -46,13 +49,43 @@ async def test_setup_and_unload(hass: HomeAssistant, router: FakeReader, entry: 
     assert _state(hass, "binary_sensor", "online") == "on"
     assert _state(hass, "binary_sensor", "port_eth0_link") == "on"
     assert _state(hass, "sensor", "uptime") not in (None, "unknown", "unavailable")
-    # Virtual interfaces and all interface sensors wait until the user wants them.
-    assert _state(hass, "binary_sensor", "port_br-lan_link") is None
+    # Values of a port wait until the user wants them; virtual interfaces get nothing.
     assert _state(hass, "sensor", "port_eth0_rx") is None
+    registry = er.async_get(hass)
+    entities = {entity.unique_id: entity for entity in er.async_entries_for_config_entry(registry, entry.entry_id)}
+    assert set(entities) == {f"{MAC}_{key}" for key in ("online", "uptime", *(f"port_eth0_{k}" for k in PORT_KEYS))}
+    # Ports are listed by name, apart from the diagnostic values of the device.
+    link = entities[f"{MAC}_port_eth0_link"]
+    assert (link.original_name, link.entity_category) == ("ETH 0", None)
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert router.closed == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [("eth0.10", "ETH 0.10"), ("lan1", "LAN 1"), ("GE 1", "GE 1"), ("Interface 3", "Interface 3"), ("port", "port")],
+)
+def test_port_label(name: str, label: str) -> None:
+    """Names of routers are made readable; names of switches already are."""
+    assert port_label(name) == label
+
+
+async def test_removes_virtual_interfaces(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Entities that early versions created for virtual interfaces go away; others stay."""
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for key in ("lo_link", "br-lan_rx", "br-lan_5_link", "eth0_link", "eth9_link"):
+        registry.async_get_or_create("sensor", DOMAIN, f"{MAC}_port_{key}", config_entry=entry)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    left = [
+        key
+        for key in ("lo_link", "br-lan_rx", "br-lan_5_link", "eth0_link", "eth9_link")
+        if registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_port_{key}")
+    ]
+    assert left == ["br-lan_5_link", "eth0_link", "eth9_link"]
 
 
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
