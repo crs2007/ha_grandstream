@@ -28,7 +28,7 @@
 
 - **Not read yet:** WAN state, clients, CPU and memory.
 - **WAN state:** the GWN7003 returns nothing for the WAN table of Grandstream's MIB. Its default route names the WAN interface instead (`eth0.4` on the recorded one), whose link, speed and counters are in the standard interface table. Grandstream's "Device IPv4" is the address of that interface. This does not tell whether the internet works behind it, and it is untested with two WANs or PPPoE.
-- **Router and access point interfaces:** the GWN7003 and GWN7670 mark almost all interfaces as physical, including virtual ones, so known internal names are left out. On the GWN7003 the ports appear to be `eth0.1` to `eth0.13`, because each has its own link speed; `eth0` itself is always up without a speed, so it is left out. On the recorded one, `eth0.4` is socket 9, which its web page calls "WAN2 (Port 9)". The other sockets are not confirmed.
+- **Router and access point interfaces:** the GWN7003 and GWN7670 mark almost all interfaces as physical, including virtual ones, so known internal names are left out. On the GWN7003 the ports appear to be `eth0.1` to `eth0.13`, because each has its own link speed; `eth0` itself is always up without a speed, so it is left out. On the recorded one, sockets 2, 3 and 4 are `eth0.10`, `eth0.11` and `eth0.12`, and socket 9, which its web page calls "WAN2 (Port 9)", is `eth0.4`. The other sockets are not confirmed.
 - **Access point clients:** on the GWN7670 the columns are one place further than in Grandstream's MIB (January 2026): 1 is a row number, 2 the MAC address, 3 the IP address, and so on.
 
 ## Hardware checklist
