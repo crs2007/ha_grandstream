@@ -140,7 +140,7 @@ async def test_status() -> None:
         *(
             (name, 6, 1, False)
             for name in (
-                *("ae_wan", "br-lan", "br-lan.80", "dummy0", "erspan0", "gretap0", "ifb0", "lan_int2_if", "nas10"),
+                *("br-lan", "br-lan.80", "dummy0", "erspan0", "gretap0", "ifb0", "lan_int2_if", "nas10"),
                 *("ath0", "bond0", "br-lan0_zone0", "mld-wifi0", "mld0", "ovs-system", "wan_int2_if"),
             )
         ),
@@ -178,6 +178,38 @@ async def test_parent_of_ports(link: int, speed: int, child: bytes, expected: bo
         }
     status = await SnmpBackend(FakeReader(values)).async_get_status()
     assert [port.physical for port in status.ports.values()] == [expected, True]
+
+
+@pytest.mark.parametrize("first", ["00005e005310", None])
+async def test_socket_numbers(first: str | None) -> None:
+    """A GWN7003 gives its sockets consecutive addresses, in another order than its interface names."""
+    interfaces = [
+        ("eth0", first, 0),
+        ("eth0.1", "00005e005315", 0),
+        ("eth0.4", "00005e005318", 1000),
+        ("eth0.6", "00aabb012340", 0),
+        ("eth0.7", "00aabb012340", 0),
+        ("eth0.9", "00005e005310", 0),
+        ("eth0.10", "00005e005311", 1000),
+        ("eth0.11", "00005e0053f0", 1000),  # an address set by the user
+        ("ae_wan", "00005e00531a", 0),
+        ("br-lan", "00005e005310", 0),
+    ]
+    values: dict = {}
+    for index, (name, mac, speed) in enumerate(interfaces, 1):
+        values |= {
+            f"{oids.IF_DESCR}.{index}": name.encode(),
+            f"{oids.IF_TYPE}.{index}": 6,
+            f"{oids.IF_CONNECTOR_PRESENT}.{index}": 1,
+            f"{oids.IF_OPER_STATUS}.{index}": 1 if speed or name == "eth0" else 2,
+            f"{oids.IF_HIGH_SPEED}.{index}": speed,
+            f"{oids.IF_PHYS_ADDRESS}.{index}": bytes.fromhex(mac or ""),
+        }
+    ports = (await SnmpBackend(FakeReader(values)).async_get_status()).ports
+    expected = {"eth0.1": 6, "eth0.4": 9, "eth0.9": 1, "eth0.10": 2, "eth0.11": None, "ae_wan": 11}
+    if first is None:
+        expected = dict.fromkeys(expected)
+    assert {key: port.number for key, port in ports.items() if port.physical} == expected
 
 
 async def test_status_of_simple_device() -> None:

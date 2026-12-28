@@ -74,8 +74,11 @@ _ETHERNET = (6, 117)  # ethernetCsmacd, and gigabitEthernet of older devices
 # Routers and access points say that nearly every interface is Ethernet and has a connector,
 # so the names that Linux and Grandstream give to internal interfaces are left out here.
 _INTERNAL = re.compile(
-    r"ae_|ath|bond|br-|dummy|erspan|gre|ifb|ip6|ip_vti|lan_int|lo$|miireg|mld|nas|ovs-|sit|soc|tun|wan_int|wifi"
+    r"ath|bond|br-|dummy|erspan|gre|ifb|ip6|ip_vti|lan_int|lo$|miireg|mld|nas|ovs-|sit|soc|tun|wan_int|wifi"
 )
+# A GWN7003 gives this address to interfaces that have no socket.
+_NO_SOCKET = "00:aa:bb:01:23:40"
+_MAX_SOCKETS = 64
 
 # Octet strings stay bytes: only the reader of an object knows if it is text or an address.
 type SnmpValue = int | bytes | str
@@ -242,6 +245,21 @@ def _is_physical(name: str, kind: SnmpValue | None, connector: SnmpValue | None)
     return kind in _ETHERNET and connector in (1, None) and not _INTERNAL.match(name)
 
 
+def _number_sockets(ports: dict[str, PortStatus], macs: dict[str, str | None], parent: str) -> dict[str, PortStatus]:
+    """Return ports with socket numbers: socket 1 has the address of parent, socket 2 the next one, and so on."""
+
+    def update(key: str, port: PortStatus) -> PortStatus:
+        mac, first = macs[key], macs[parent]
+        if key == parent or mac == _NO_SOCKET:
+            return replace(port, physical=False)
+        if not port.physical or mac is None or first is None:
+            return port
+        number = int(mac.replace(":", ""), 16) - int(first.replace(":", ""), 16) + 1
+        return replace(port, number=number) if 1 <= number <= _MAX_SOCKETS else port
+
+    return {key: update(key, port) for key, port in ports.items()}
+
+
 class SnmpBackend(GwnBackend):
     """Reads routers, switches and access points over SNMP."""
 
@@ -311,9 +329,11 @@ class SnmpBackend(GwnBackend):
             sent = await walk(oids.IF_OUT_OCTETS)
 
         ports: dict[str, PortStatus] = {}
+        indexes: dict[str, str] = {}
         for index, state in states.items():
             name = text(names.get(index)) or text(descriptions.get(index)) or f"Interface {index}"
             key = name if name not in ports else f"{name}_{index}"
+            indexes[key] = index
             ports[key] = PortStatus(
                 key=key,
                 name=name,
@@ -327,7 +347,9 @@ class SnmpBackend(GwnBackend):
         for name, port in ports.items():
             # A GWN7003 lists its ports as eth0.1, eth0.2 ... below an eth0 that is always up without a speed.
             if port.link and port.speed_mbps == 0 and any(key.startswith(f"{name}.") for key in ports):
-                ports[name] = replace(port, physical=False)
+                addresses = await walk(oids.IF_PHYS_ADDRESS)
+                macs = {key: format_mac(addresses.get(index)) for key, index in indexes.items()}
+                return _number_sockets(ports, macs, name)
         return ports
 
     def close(self) -> None:

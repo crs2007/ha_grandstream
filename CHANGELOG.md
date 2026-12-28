@@ -6,8 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
-- Only network ports get entities. Those of virtual interfaces are removed, and `eth0` of the GWN7003 no longer counts as a port.
-- A port's link is named after the port (`GE 1`, `ETH 0.4`), has a network port icon, and is listed apart from the diagnostic values.
+- Only network ports get entities. Those of virtual interfaces are removed, and `eth0`, `eth0.6` and `eth0.7` of the GWN7003 no longer count as ports, but its second SFP socket does.
+- A port's link is named after the port (`GE 1`, and `Port 4` with the socket number on a GWN7003), has a network port icon, and is listed apart from the diagnostic values.
 
 ## [2027.1.0b1] - Unreleased
 

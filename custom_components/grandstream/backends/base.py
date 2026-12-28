@@ -47,6 +47,7 @@ class PortStatus:
     rx_bytes: int | None
     tx_bytes: int | None
     counter_bits: int
+    number: int | None = None  # of the socket, if the device tells it
 
 
 @dataclass(frozen=True, slots=True)

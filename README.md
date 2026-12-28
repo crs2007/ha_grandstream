@@ -60,10 +60,10 @@ The only option is the update interval: 15 to 600 seconds, 30 by default.
 |---|---|---|
 | Online | Enabled | Off when the device stops answering |
 | Uptime | Enabled | Start time of the device |
-| Link, per network port | Enabled | Named after the port, such as `GE 1` or `ETH 0.4` |
+| Link, per network port | Enabled | Named after the port, such as `GE 1` or `Port 4` |
 | Link speed, received, sent, per network port | Disabled | Enable the ones you need on the device page |
 
-Virtual interfaces, such as bridges and tunnels, get no entities. Port names come from the device: on a router, the number is not always the one printed next to the socket. You can rename the entities.
+Virtual interfaces, such as bridges and tunnels, get no entities. If a device does not tell which socket a port is, the entity has the name of the interface, such as `ETH 0`. You can rename the entities.
 
 Received and sent need two readings, so they are unknown for the first interval after a start.
 
@@ -84,7 +84,7 @@ cards:
     entity: sensor.my_router_uptime
     name: Running since
   - type: tile
-    entity: sensor.my_router_eth_0_4_received
+    entity: sensor.my_router_port_9_received
     name: Download
     features:
       - type: trend-graph

@@ -14,7 +14,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.grandstream.backends import oids
-from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError
+from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, PortStatus
 from custom_components.grandstream.const import DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
 from custom_components.grandstream.entity import port_label
@@ -64,12 +64,20 @@ async def test_setup_and_unload(hass: HomeAssistant, router: FakeReader, entry: 
 
 
 @pytest.mark.parametrize(
-    ("name", "label"),
-    [("eth0.10", "ETH 0.10"), ("lan1", "LAN 1"), ("GE 1", "GE 1"), ("Interface 3", "Interface 3"), ("port", "port")],
+    ("name", "number", "label"),
+    [
+        ("eth0.10", 2, "Port 2"),
+        ("eth0.10", None, "ETH 0.10"),
+        ("lan1", None, "LAN 1"),
+        ("GE 1", None, "GE 1"),
+        ("Interface 3", None, "Interface 3"),
+        ("port", None, "port"),
+    ],
 )
-def test_port_label(name: str, label: str) -> None:
-    """Names of routers are made readable; names of switches already are."""
-    assert port_label(name) == label
+def test_port_label(name: str, number: int | None, label: str) -> None:
+    """Socket numbers win; other names of routers are made readable, those of switches already are."""
+    port = PortStatus(name, name, True, True, 1000, 0, 0, 64, number)
+    assert port_label(port) == label
 
 
 async def test_removes_virtual_interfaces(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:

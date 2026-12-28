@@ -18,9 +18,11 @@ from .const import DOMAIN, MANUFACTURER
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
 
 
-def port_label(name: str) -> str:
-    """Return a readable port name: "eth0.4" becomes "ETH 0.4", "GE 1" stays as it is."""
-    return re.sub(r"^([a-z]+)(?=\d)", lambda match: f"{match[1].upper()} ", name)
+def port_label(port: PortStatus) -> str:
+    """Return "Port 4" if the socket is known. Else "eth0" becomes "ETH 0", and "GE 1" stays as it is."""
+    if port.number is not None:
+        return f"Port {port.number}"
+    return re.sub(r"^([a-z]+)(?=\d)", lambda match: f"{match[1].upper()} ", port.key)
 
 
 class GrandstreamEntity(CoordinatorEntity[GrandstreamCoordinator]):
@@ -51,7 +53,7 @@ class GrandstreamPortEntity(GrandstreamEntity):
         """Attach the entity to its port."""
         super().__init__(coordinator, f"port_{port.key}_{key}")
         self._port_key = port.key
-        self._attr_translation_placeholders = {"port": port_label(port.key)}
+        self._attr_translation_placeholders = {"port": port_label(port)}
 
     @property
     def available(self) -> bool:
