@@ -2,7 +2,7 @@
 
 Monitor Grandstream GWN routers, switches and access points, and turn their ports on and off, from Home Assistant, directly over your own network. No GWN Manager, cloud account or controller is needed.
 
-> **Early beta.** The integration has been tested against a real SNMP service and simulated devices, but **not yet on Grandstream hardware**. Reports from real devices are very welcome: see [Help to add your device](#help-to-add-your-device).
+> **Early beta.** The integration was built from the recorded SNMP data of a GWN7003, a GWN7711P and a GWN7670, and could add and read all three. **Several checks on the devices themselves are still open**, such as an unplugged cable: see the [hardware checklist](docs/devices.md#results). Reports from real devices are very welcome: see [Help to add your device](#help-to-add-your-device).
 
 > **Safe by design.** It only reads, unless you choose ports to control. Turning those on and off is the only setting it can change.
 
@@ -23,24 +23,35 @@ Monitor Grandstream GWN routers, switches and access points, and turn their port
 
 | Family | Models | State |
 |---|---|---|
-| Routers | GWN7001, GWN7002, GWN7003 | Expected to work, not tested |
+| Routers | GWN7001, GWN7002, GWN7003 | GWN7003: added and read. Others: expected to work, not tested |
 | Managed switches | GWN780x, 781x, 782x, 783x | Expected to work, not tested |
-| Managed-lite switches | GWN771x, 772x | Expected to work, not tested |
-| Access points | GWN76xx with SNMP | Expected to work, not tested |
+| Managed-lite switches | GWN771x, 772x | GWN7711P: added and read. Others: expected to work, not tested |
+| Access points | GWN76xx with SNMP | GWN7670: added and read. Others: expected to work, not tested |
 | Unmanaged switches | GWN7700, 7701, 7702 | Not possible: they have no management interface |
 
-"Expected" means that Grandstream documents SNMP for the family. Details are in [docs/devices.md](docs/devices.md).
+"Added and read" means that the integration was set up with a real device in a test installation and read all its values. "Expected" means that Grandstream documents SNMP for the family. Details are in [docs/devices.md](docs/devices.md).
 
 ## Installation
 
-You need Home Assistant 2026.10.4 or newer.
+You need Home Assistant 2026.10.4 or newer. The installation was tested on 2026.10.4 and 2026.12.3, with simulated devices.
 
-**With HACS**
+**With the Marketplace** (Home Assistant 2026.11 or newer)
+
+1. Open **Settings → Marketplace** and select **Add from link** in the upper-right corner. A narrow screen shows only its icon.
+2. Under **GitHub link**, enter `https://github.com/crs2007/ha_grandstream` and select **Add**. The Marketplace asks you to connect GitHub if you haven't yet.
+3. Open **Grandstream Networking**. While only beta versions exist, open the three-dot menu, select **Install another version**, and choose the newest one. The **Install** button on the page would give you the unreleased code.
+4. Restart Home Assistant if it asks for it.
+
+To be offered later betas, choose **Include pre-releases** in the same three-dot menu.
+
+**With HACS** (older versions)
 
 1. Open HACS, then the three-dot menu, then **Custom repositories**.
 2. Add `https://github.com/crs2007/ha_grandstream` with type **Integration**.
-3. Download **Grandstream Networking**. While only beta versions exist, turn on pre-releases for it.
+3. Open **Grandstream Networking** and select **Download**. While only beta versions exist, open **Need a different version?** and choose the newest one, because otherwise you get the unreleased code.
 4. Restart Home Assistant.
+
+To be offered later betas, enable the **Pre-release** switch of the repository, which is a disabled entity at first, and turn it on.
 
 **By hand:** copy `custom_components/grandstream` into the `custom_components` folder of your configuration and restart.
 
@@ -96,13 +107,17 @@ The switch shows whether the port is turned on in the device's settings, not whe
 
 > **Never choose a port that leads to Home Assistant.** After you turn it off, Home Assistant can't reach the device to turn it on again. You would have to use the device's web page through another port.
 
+> **Choose only the ports you need.** Home Assistant doesn't ask before it turns off a switch. Keep these switches out of groups, don't expose them to voice assistants, and set `show_header_toggle: false` on an Entities card that shows them.
+
+If several ports of one device are to be turned off at the same moment, for example by a command for all switches, the integration refuses: none of them is turned off, and Home Assistant shows an error. Requests less than half a second apart count as the same moment, so each port turns off half a second late. This does not stop an automation or script that turns off ports one after another, or a command that reaches one port on each of several devices. Turning ports on is never refused.
+
 On a router, the port that carries the internet connection is not offered, and the integration refuses to turn it off. This works only if the router names the port in its default route. Switches and access points don't name the port that leads to the router, and PPPoE and two internet connections are untested, so check the list yourself.
 
-This was tried on one port of a GWN7003 and one of a GWN7711P, both without a cable. No access point has been tested.
+This was tried on two ports of a GWN7003 and one of a GWN7711P, all without a cable. The refusal of several ports at once was tried with two ports of the GWN7003. No access point has been tested.
 
 ## Dashboard cards
 
-The integration brings three cards: **Grandstream router**, **Grandstream switch** and **Grandstream access point**. There is nothing else to install or to add to the dashboard resources.
+The integration brings three cards: **Grandstream router**, **Grandstream switch** and **Grandstream access point**. There is nothing else to install or to add to the dashboard resources. They were tested with recorded and simulated devices, not yet with real ones.
 
 1. Edit a dashboard and choose **Add card**.
 2. Under **By card**, search for `Grandstream`. Under **By entity**, choose any entity of the device and the card is suggested.

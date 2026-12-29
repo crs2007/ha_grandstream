@@ -8,6 +8,7 @@
 | "A different device answers at this address" | The address was given to another device. Use **Reconfigure** to enter the new one. |
 | Model or firmware is empty | The device does not offer it in the expected place. A recording helps to fix this. |
 | Received and sent are unknown | Normal for one interval after a start, and after the device restarts. |
+| "Not turned off: several ports of this device …" | One command, such as one for all switches or a group, was to turn off several ports. None was turned off. Turn them off one after another. |
 | "The device refused the change" | The SNMP user or community may only read. See [To turn ports on and off](snmp-setup.md#to-turn-ports-on-and-off). |
 | "The device did not confirm the change" | The device stopped answering or changed its ports. If the port leads to Home Assistant, turn it on again on the device's web page, through another port. |
 | A port is missing under "Ports to control" | It carries the internet connection, or the device does not report whether it is turned on. |

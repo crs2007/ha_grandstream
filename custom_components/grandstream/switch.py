@@ -23,7 +23,7 @@ from .entity import (
     is_sfp,
 )
 
-PARALLEL_UPDATES = 1
+PARALLEL_UPDATES = 0  # the coordinator must see all requests of one command, and changes one port at a time
 
 
 async def async_setup_entry(
@@ -63,8 +63,8 @@ class PortSwitch(GrandstreamPortEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable the port."""
-        await self.coordinator.async_set_port_enabled(self._port_key, True)
+        await self.coordinator.async_turn_port_on(self._port_key)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable the port."""
-        await self.coordinator.async_set_port_enabled(self._port_key, False)
+        await self.coordinator.async_turn_port_off(self._port_key)
