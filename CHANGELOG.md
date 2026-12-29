@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [2027.1.0b2] - 2026-12-29
+
+Second beta. The connections on the map were compared with the actual cables of one home network. The number of Wi-Fi clients was not yet compared with the web pages of the access points.
+
 ### Added
 
 - A dashboard card with a map of the network: which port leads to which device, with speed, traffic and the number of Wi-Fi clients. Every device looks like itself, with its lights, ports in use or clients, uptime and address. The integration finds the connections by comparing traffic: likely ones after 6 to 10 minutes, certain ones after 30 to 40. Administrators can set them by hand.

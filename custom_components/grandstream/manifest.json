@@ -13,5 +13,5 @@
   "issue_tracker": "https://github.com/crs2007/ha_grandstream/issues",
   "loggers": ["pysnmp"],
   "requirements": ["pysnmp>=7.1.27,<8"],
-  "version": "2027.1.0b1"
+  "version": "2027.1.0b2"
 }
