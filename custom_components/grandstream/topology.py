@@ -28,9 +28,11 @@ MIN_BYTES = 100_000  # in each direction, or nearly idle ports would look alike
 MAX_DIFFERENCE = 0.03  # between the ends of a cable
 MIN_RIVAL_DIFFERENCE = 0.10  # any other pair must differ by more, or nothing is certain
 WINDOWS = 2  # in a row, to believe or to drop a link. Each starts in the middle of the one before.
+EARLY = 0.25  # part of a window after which its first matches are shown as likely
 
 _SAVE_DELAY = 1  # changes are rare, and finding a lost link again takes long
 _SAMPLES = 40  # per window
+_LOOK_STEP = 0.05  # part of a window between two looks for likely links
 _RESTARTED = timedelta(minutes=1)  # the start time moves a little with every poll
 
 type PortId = tuple[str, str]  # MAC address of the device, key of the port
@@ -53,6 +55,7 @@ class Link:
     ends: Pair
     manual: bool
     difference: float | None = None  # of the traffic when it was last compared
+    likely: bool = False  # found in a part of a window: shown, but not remembered
 
 
 def _pair(one: PortId, other: PortId) -> Pair:
@@ -208,6 +211,8 @@ class Topology:
         self._manual: dict[PortId, PortId | None] = {}  # None: something that is not one of our devices
         self._devices: dict[str, _Device] = {}
         self._start: float | None = None  # of the current window
+        self._looked: float | None = None  # when a part of the current window was last compared
+        self._likely: dict[Pair, float] = {}
         self._agreed: dict[Pair, int] = {}  # windows in a row
         self._contradicted: dict[Pair, int] = {}
         self._listeners: list[CALLBACK_TYPE] = []
@@ -243,11 +248,24 @@ class Topology:
     def links(self) -> list[Link]:
         """Return all known connections. What the user set replaces what was found."""
         manual = {_pair(port, other) for port, other in self._manual.items() if other}
-        return [Link(pair, True) for pair in sorted(manual)] + [
-            Link(pair, False, found)
-            for pair, found in sorted(self._learned.items(), key=lambda item: item[0])
-            if not self._manual.keys() & set(pair)
-        ]
+        links = [Link(pair, True) for pair in sorted(manual)]
+        taken = set(self._manual)
+        for pair in sorted(self._learned):
+            if not taken & set(pair):
+                links.append(Link(pair, False, self._learned[pair]))
+        taken.update(port for pair in self._learned for port in pair)
+        for pair in sorted(self._likely):
+            if not taken & set(pair):
+                links.append(Link(pair, False, self._likely[pair], likely=True))
+        return links
+
+    @property
+    def wait(self) -> float | None:
+        """Return the seconds until the first comparison, None if there was one."""
+        if self._start is None or self._looked is not None:
+            return None
+        online = [device.measured for device in self._devices.values() if device.online]
+        return max(0.0, self._start + self._length * EARLY - min(online)) if online else None
 
     def is_manual(self, port: PortId) -> bool:
         """Return True if the user set what this port is connected to."""
@@ -281,13 +299,14 @@ class Topology:
         self._devices.pop(mac, None)
         for port in [port for port in self._manual if port[0] == mac]:
             self._release(port)
-        for pair in [pair for pair in self._learned if mac in (pair[0][0], pair[1][0])]:
+        for pair in [pair for pair in (*self._learned, *self._likely) if mac in (pair[0][0], pair[1][0])]:
             self._drop(pair)
         self._async_save()
         self._async_notify()
 
     def _drop(self, pair: Pair) -> None:
         self._learned.pop(pair, None)
+        self._likely.pop(pair, None)
         self._agreed.pop(pair, None)
         self._contradicted.pop(pair, None)
 
@@ -332,19 +351,22 @@ class Topology:
         return max(WINDOW, MIN_POLLS * max(device.interval for device in self._devices.values() if device.online))
 
     def _compare(self) -> None:
-        """Compare the traffic of all devices if they all reached the end of the window."""
+        """Compare the traffic of all devices as far as they all were read."""
         start = self._start
         end = min(device.measured for device in self._devices.values() if device.online)
         length = self._length
-        if start is None or end - start < length:
+        if start is None:
+            return
+        if end - start < length:
+            since = end - self._looked if self._looked is not None else length
+            if end - start >= length * EARLY and since >= length * _LOOK_STEP:
+                self._looked = end
+                self._guess(self._transferred(start, end))
             return
         self._start = end - length / 2
-        traffic: dict[PortId, PortTraffic] = {}
-        for mac, device in self._devices.items():
-            for key, history in device.history.items():
-                transferred = history.traffic(start, end)
-                if transferred and (mac, key) not in self._manual:
-                    traffic[mac, key] = transferred
+        traffic = self._transferred(start, end)
+        for device in self._devices.values():
+            for history in device.history.values():
                 history.forget_before(self._start)
         before = set(self._learned)
         self._drop_wrong_links(traffic)
@@ -355,23 +377,47 @@ class Topology:
                 for old in [old for old in self._learned if old != pair and set(old) & set(pair)]:
                     self._drop(old)
                 self._learned[pair] = found
+        self._looked = end
+        self._guess(traffic)
         if set(self._learned) != before:
             self._async_save()
+
+    def _transferred(self, start: float, end: float) -> dict[PortId, PortTraffic]:
+        """Return the traffic of all ports that can be compared and were not set by the user."""
+        return {
+            (mac, key): transferred
+            for mac, device in self._devices.items()
+            for key, history in device.history.items()
+            if (mac, key) not in self._manual and (transferred := history.traffic(start, end))
+        }
+
+    def _is_wrong(self, pair: Pair, traffic: Mapping[PortId, PortTraffic]) -> bool | None:
+        """Return whether two ports can't be connected, None if nothing tells."""
+        one, other = pair
+        if one in traffic and other in traffic:
+            return contradicts(traffic[one], traffic[other])
+        links = {device.links.get(key) for mac, key in pair if (device := self._devices.get(mac)) and device.online}
+        return True if links == {True, False} else None  # both ends of a cable lose the link together
 
     def _drop_wrong_links(self, traffic: Mapping[PortId, PortTraffic]) -> None:
         """Forget found connections that were clearly wrong in several windows in a row."""
         for pair in list(self._learned):
-            one, other = pair
-            links = {device.links.get(key) for mac, key in pair if (device := self._devices.get(mac)) and device.online}
-            if one in traffic and other in traffic:
-                wrong = contradicts(traffic[one], traffic[other])
-            elif links == {True, False}:  # both ends of a cable lose the link together
-                wrong = True
-            else:
+            wrong = self._is_wrong(pair, traffic)
+            if wrong is None:
                 continue
             self._contradicted[pair] = self._contradicted.get(pair, 0) + 1 if wrong else 0
             if self._contradicted[pair] >= WINDOWS:
                 self._drop(pair)
+
+    def _guess(self, traffic: Mapping[PortId, PortTraffic]) -> None:
+        """Remember what is likely connected, until it is certain or wrong."""
+        matches = match_ports(traffic)
+        matched = {port for pair in matches for port in pair}
+        self._likely = {
+            pair: found
+            for pair, found in self._likely.items()
+            if not matched & set(pair) and not self._is_wrong(pair, traffic)
+        } | matches
 
 
 DATA_TOPOLOGY: HassKey[Topology] = HassKey(DOMAIN)

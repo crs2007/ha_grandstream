@@ -97,11 +97,14 @@ const TEXTS = {
     clients: "{count} clients",
     unknownDevice: "Unknown device",
     unplaced: "Connection not known yet",
-    unplacedHelp: "A connection is found after some time with traffic.",
+    unplacedHelp: "A connection shows up after some time with traffic.",
+    unplacedSoon: "The first connections show up in about {time}.",
     unplacedSet: "You can also tap a port and set it.",
     legendMap: "Green: 1 Gbit/s or more. Yellow: slower. Dashed: no link. Tap a line or port for details.",
     port: "Port {port}",
     found: "Found by comparing traffic",
+    likely: "Likely, still being checked",
+    legendLikely: "?: likely, still being checked.",
     setByYou: "Set by you",
     connectedTo: "Connected to",
     automatic: "Automatic",
@@ -186,11 +189,14 @@ const TEXTS = {
     clients: "{count} לקוחות",
     unknownDevice: "התקן לא מוכר",
     unplaced: "החיבור עדיין לא ידוע",
-    unplacedHelp: "חיבור מתגלה אחרי זמן מה עם תעבורה.",
+    unplacedHelp: "חיבור מופיע אחרי זמן מה עם תעבורה.",
+    unplacedSoon: "החיבורים הראשונים יופיעו בעוד {time} בערך.",
     unplacedSet: "אפשר גם ללחוץ על פורט ולקבוע אותו.",
     legendMap: "ירוק: \u20661 Gbit/s\u2069 ומעלה. צהוב: איטי יותר. מקווקו: אין חיבור. לחיצה על קו או פורט מציגה פרטים.",
     port: "פורט {port}",
     found: "נמצא לפי השוואת תעבורה",
+    likely: "סביר, עדיין בבדיקה",
+    legendLikely: "?: סביר, עדיין בבדיקה.",
     setByYou: "נקבע על ידך",
     connectedTo: "מחובר אל",
     automatic: "אוטומטי",
@@ -230,8 +236,8 @@ export const formatRate = (language, bits) => {
 
 export const formatSpeed = (language, megabits) => formatRate(language, megabits * 1e6);
 
-const formatUptime = (language, started) => {
-  const minutes = Math.max(1, Math.floor((Date.now() - new Date(started)) / 60000));
+export const formatDuration = (language, seconds) => {
+  const minutes = Math.max(1, Math.floor(seconds / 60));
   const parts = [
     [Math.floor(minutes / 1440), "day"],
     [Math.floor(minutes / 60) % 24, "hour"],
@@ -308,6 +314,13 @@ const drawAccessPoint = (online) =>
     svg("ellipse", { cx: 62, cy: 24, rx: 54, ry: 21, class: "disc" }),
     svg("ellipse", { cx: 62, cy: 23, rx: 23, ry: 8.5, class: `ring ${online ? "on" : ""}` }),
   );
+
+/** Draw a device with its lights as they are now. */
+export const drawDevice = (kind, online, ports, isLive) =>
+  kind === "access-point" ? drawAccessPoint(online) : drawBox(ports, (port) => online && isLive(port));
+
+/** Put a dot between the items that are known. Each keeps its own direction of writing. */
+export const separate = (items) => items.filter(Boolean).flatMap((item, i) => [i ? " · " : null, html("bdi", {}, item)]);
 
 const STYLES = `
   :host { display: block; }
@@ -621,6 +634,12 @@ export class LiveCard extends HTMLElement {
     }
   }
 
+  /** How long the device has been running, and its address. */
+  _drawFacts({ started, host }) {
+    const uptime = started && formatDuration(this._language, (Date.now() - new Date(started)) / 1000);
+    return html("div", { class: "status" }, separate([uptime && this._text("up", { time: uptime }), host]));
+  }
+
   _drawRate(path, label, bits, named = false) {
     return html(
       "div",
@@ -807,17 +826,11 @@ class GrandstreamCard extends LiveCard {
     else if (kind !== "access-point" && ports.length) {
       headline = this._text("connectedPorts", { count: ports.filter((port) => port.live).length, total: ports.length });
     }
-    const facts = online
-      ? [
-          this._state.started && this._text("up", { time: formatUptime(this._language, this._state.started) }),
-          this._state.host,
-        ]
-      : [this._state && outlet?.state !== "off" && this._text("silent")];
+    const silent = this._state && outlet?.state !== "off" && this._text("silent");
     const image = this._config.image;
-    const separate = (items) => items.filter(Boolean).flatMap((item, i) => [i ? " · " : null, html("bdi", {}, item)]);
-    let picture = drawBox(ports, (port) => online && port.live);
-    if (image) picture = html("img", { class: "picture", src: image, alt: "" });
-    else if (kind === "access-point") picture = drawAccessPoint(online);
+    const picture = image
+      ? html("img", { class: "picture", src: image, alt: "" })
+      : drawDevice(kind, online, ports, (port) => port.live);
     const problems = bad.flatMap((port, i) => [
       i ? ", " : null,
       html("bdi", {}, port.name),
@@ -827,7 +840,7 @@ class GrandstreamCard extends LiveCard {
       html("div", { class: "top-row" }, picture, this._drawStats(online, ports)),
       html("div", { class: "where" }, separate([`Grandstream ${device.model ?? ""}`.trim(), place])),
       html("div", { class: `headline ${tone}` }, headline),
-      html("div", { class: "status" }, separate(facts)),
+      online ? this._drawFacts(this._state) : html("div", { class: "status" }, silent),
       bad.length > 0 && html("div", { class: "warning" }, icon(WARNING), html("span", {}, problems)),
     ];
     if (!this._hass.user?.is_admin) return html("div", { class: "header" }, parts);

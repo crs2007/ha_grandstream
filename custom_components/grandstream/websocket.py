@@ -152,6 +152,7 @@ def _async_describe_map(hass: HomeAssistant, connection: websocket_api.ActiveCon
             continue
         ids[mac] = device.id
         loaded = entry.state is ConfigEntryState.LOADED
+        started = entry.runtime_data.data.started if loaded else None
         ports = _async_map_ports(hass, entry)
         for port in ports:
             port["manual"] = topology.is_manual((mac, port["key"]))
@@ -159,6 +160,8 @@ def _async_describe_map(hass: HomeAssistant, connection: websocket_api.ActiveCon
             {
                 "device_id": device.id,
                 "online": loaded and entry.runtime_data.last_update_success,
+                "host": entry.data[CONF_HOST],
+                "started": started.isoformat() if started else None,
                 "clients": entry.runtime_data.data.wifi_clients if loaded else None,
                 "ports": ports,
             }
@@ -169,10 +172,12 @@ def _async_describe_map(hass: HomeAssistant, connection: websocket_api.ActiveCon
             {
                 "ends": [{"device_id": ids[mac], "port": key} for mac, key in link.ends],
                 "manual": link.manual,
+                "likely": link.likely,
             }
             for link in topology.links
             if all(mac in ids for mac, _ in link.ends)
         ],
+        "wait": topology.wait,
     }
 
 

@@ -6,7 +6,7 @@ The standard for the dashboard cards in `custom_components/grandstream/frontend`
 
 1. **The card looks like the device.** Ports are sockets with lights, in the order printed on the device.
 2. **The headline answers "is it fine?"** in one line, readable from a distance.
-3. **Only show what is known.** Nothing is guessed: a missing value is a dash or is left out. What the user told the card, such as which ports power a device, is explained as such.
+3. **Only show what is known.** Nothing is guessed: a missing value is a dash or is left out. The only exception is a likely connection on the map, which is marked. What the user told the card, such as which ports power a device, is explained as such.
 4. **Nothing is cut off by accident.** Everything that interrupts a connection asks first and says what stops.
 
 ## Template
@@ -68,13 +68,15 @@ The map follows the same principles, colours, sizes and texts. Both kinds of car
 | 1 | Title | `Network map`, or the user's title |
 | 2 | Headline | `6 of 6 online`, orange if one is offline |
 | 3 | Tree | Internet, router, and every device below the one that leads to it |
-| 4 | Unknown | Devices without a known connection, with one sentence on what to do. No lines between them |
+| 4 | Unknown | Devices without a known connection, and when the first ones show up. No lines between them |
 | 5 | Details | Only for the line or port that was tapped, with the choice for administrators |
 | 6 | Explanation | Colours and lines |
 
-- **Width decides the layout:** a tree if every device at the bottom has a column of 136, else an indented list.
-- **A line** has the port numbers at both ends. A port without a known device is a plug inside its device.
+- **Width decides the layout:** a tree if every device at the bottom has a column of 176, else an indented list. A branch gets room by the number of devices at its bottom.
+- **A device** has the same picture, identity, headline and status as on its own card, with the texts beside the picture or below it. An access point has its number of clients as the headline.
+- **A line** runs without a gap from device to device, 3 wide, with the port numbers at both ends. A port without a known device is a plug inside its device.
 - **A found connection and one set by hand look the same.** The details say which it is.
+- **A likely connection has a "?"** beside its line, and the explanation says what that means.
 - **While a list of choices is open**, the map is not redrawn, for at most 30 seconds.
 
 ## Interaction

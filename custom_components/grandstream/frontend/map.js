@@ -14,17 +14,20 @@ import {
   GLOBE,
   LiveCard,
   UP,
+  drawDevice,
+  formatDuration,
   formatSpeed,
   html,
   icon,
   inOrder,
   pageText,
+  separate,
   shortName,
 } from "./cards.js";
-import { ICONS, interfaceReady, kindOf } from "./device-icons.js";
+import { interfaceReady, kindOf } from "./device-icons.js";
 
 const TYPE = "grandstream-map-card";
-const COLUMN = 136; // width that a device needs next to others; with less, the map is an indented list
+const COLUMN = 176; // width that a device needs next to others; with less, the map is an indented list
 const CHOOSING_MS = 30000; // an open list of choices stops the drawing, but not forever
 const LEVELS = ["router", "switch", "access-point"];
 
@@ -37,14 +40,13 @@ const STYLES = `
     box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
   }
-  .device { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: 6px; }
-  .device svg { flex: none; width: 22px; height: 22px; color: var(--soft); }
-  .names { min-width: 0; }
-  .device-name { font-size: 13px; line-height: 17px; font-weight: 700; overflow-wrap: anywhere; }
-  .device-facts { font-size: 11px; line-height: 15px; color: var(--faint); overflow-wrap: anywhere; }
+  /* The picture above the texts, or next to them if there is room. */
+  .device { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; border-radius: 6px; }
+  .texts { flex: 1 1 150px; min-width: 0; }
+  .texts .where b { color: var(--text); }
+  .texts .headline { font-size: 18px; line-height: 23px; }
   .node.silent { border-style: dashed; }
-  .node.silent .device { opacity: .6; }
-  .node.silent .device-facts { font-weight: 700; }
+  .node.silent .picture { filter: grayscale(1) opacity(.4); }
 
   .cable { display: flex; align-items: center; gap: 6px; border-radius: 8px; font-size: 11px; line-height: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .cable:hover, .plug:hover { background: var(--line); }
@@ -53,6 +55,8 @@ const STYLES = `
   .live .wire { --wire: var(--good-line); border-style: solid; }
   .live.slow .wire { --wire: var(--slow-line); }
   .cable .speed { order: 0; width: auto; font-size: 10px; }
+  .remark { display: flex; align-items: center; gap: 4px; }
+  .cable .guess { color: var(--action); font-size: 13px; }
   .cable svg { width: 14px; height: 14px; color: var(--faint); }
 
   .plugs { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -72,25 +76,30 @@ const STYLES = `
   .list ul ul { margin-inline-start: 12px; }
   .list .cable { min-height: 34px; padding-inline: 8px; }
   .list .wire { width: 18px; border-top-width: 3px; }
-  .list ul ul > .branch::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; border-inline-start: 1px solid var(--faint); }
+  .list ul ul > .branch::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; border-inline-start: 3px solid var(--faint); }
   .list ul ul > .branch:last-child::before { bottom: auto; height: 34px; }
   .list ul ul > .branch > .node { margin-inline-start: 8px; }
 
   /* Wide: levels from top to bottom. */
   .wide .tree, .wide ul { display: flex; justify-content: center; }
   .wide .tree { flex-wrap: wrap; gap: 16px 0; }
-  .wide .branch { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; padding-inline: 4px; }
+  .wide .branch { flex: var(--leaves) 1 0; display: flex; flex-direction: column; align-items: center; padding-inline: 4px; }
   .wide .tree > .branch { flex: 1 1 auto; }
   .wide .branch > ul { align-self: stretch; margin-inline: -4px; }
-  .wide .node { width: 100%; max-width: 250px; }
-  .wide .has-children > .node::after { content: ""; align-self: center; height: 10px; margin-bottom: -19px; border-inline-start: 1px solid var(--faint); }
+  .wide .node { width: 100%; max-width: 340px; }
+  .wide .has-children > .node::after { content: ""; align-self: center; height: 10px; margin-bottom: -19px; border-inline-start: 3px solid var(--faint); }
   .wide .has-children > ul { margin-top: 10px; }
-  .wide ul ul > .branch::before { content: ""; position: absolute; top: 0; inset-inline: 0; border-top: 1px solid var(--faint); }
-  .wide ul ul > .branch:first-child::before { inset-inline-start: 50%; }
-  .wide ul ul > .branch:last-child::before { inset-inline-end: 50%; }
-  .wide .cable { position: relative; flex-direction: column; gap: 0; min-width: 44px; padding: 2px 6px; }
-  .wide .wire { height: 26px; border-inline-start-width: 3px; }
-  .wide .cable .speed { position: absolute; inset-inline-start: calc(50% + 7px); top: 50%; transform: translateY(-50%); }
+  .wide ul ul > .branch::before { content: ""; position: absolute; top: 0; inset-inline: 0; border-top: 3px solid var(--faint); }
+  .wide ul ul > .branch:first-child::before { inset-inline-start: calc(50% - 1.5px); }
+  .wide ul ul > .branch:last-child::before { inset-inline-end: calc(50% - 1.5px); }
+  /* The line runs from device to device, with the port numbers at its ends. */
+  .wide .cable { display: grid; grid-template: "note wire ." 5px "note wire from" 14px "note wire ." 13px "note wire to" 14px / 1fr auto 1fr; gap: 0 5px; min-width: 60px; padding: 0 4px; }
+  .wide .cable:has(> svg) { grid-template: ". top ." 16px "note wire ." 22px "note wire to" 14px / 1fr auto 1fr; }
+  .wide .cable > svg { grid-area: top; justify-self: center; margin-inline: -7px; }
+  .wide .wire { grid-area: wire; align-self: stretch; border-inline-start-width: 3px; }
+  .wide .from { grid-area: from; justify-self: start; }
+  .wide .to { grid-area: to; justify-self: start; }
+  .wide .remark { grid-area: note; justify-self: end; }
 
   .unplaced { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
   .unplaced .state { font-size: 12px; line-height: 17px; color: var(--soft); }
@@ -234,6 +243,7 @@ class GrandstreamMapCard extends LiveCard {
       ...unplaced.map(countLeaves),
     );
     this._arrange();
+    const legend = ["legendMap", this._state.links.some((link) => link.likely) && "legendLikely"].filter(Boolean);
     const online = this._devices.filter((device) => device.online).length;
     const count = { count: online, total: this._devices.length };
     return [
@@ -246,7 +256,7 @@ class GrandstreamMapCard extends LiveCard {
       placed.length > 0 && html("ul", { class: "tree" }, placed.map((tree) => this._drawBranch(tree))),
       unplaced.length > 0 && this._drawUnplaced(unplaced),
       this._drawDetails(),
-      html("div", { class: "note" }, html("p", {}, this._text("legendMap"))),
+      html("div", { class: "note" }, html("p", {}, legend.map((key) => this._text(key)).join(" "))),
     ];
   }
 
@@ -261,15 +271,17 @@ class GrandstreamMapCard extends LiveCard {
         kind: kindOf(device),
         online: state.online,
         clients: state.clients,
+        started: state.started,
+        host: state.host,
         ports: inOrder(state.ports).map((port) => ({ ...port, short: shortName(port) })),
       };
     });
     const devices = new Map(this._devices.map((device) => [device.id, device]));
     this._links = new Map(); // place of a port: the other end
-    this._state.links.forEach(({ ends, manual }, id) => {
+    this._state.links.forEach(({ ends, manual, likely }, id) => {
       const [one, other] = ends.map((end) => {
         const device = devices.get(end.device_id);
-        return { device, port: device?.ports.find((port) => port.key === end.port), id, manual };
+        return { device, port: device?.ports.find((port) => port.key === end.port), id, manual, likely };
       });
       if (!one.port || !other.port) return;
       this._links.set(placeOf(one.device.id, one.port.key), other);
@@ -277,11 +289,12 @@ class GrandstreamMapCard extends LiveCard {
     });
   }
 
-  _drawBranch({ device, uplink, children }, showAll = false) {
+  _drawBranch(node, showAll = false) {
+    const { device, uplink, children } = node;
     const internet = !uplink && device.ports.find((port) => port.internet);
     return html(
       "li",
-      { class: `branch ${children.length ? "has-children" : ""}` },
+      { class: `branch ${children.length ? "has-children" : ""}`, style: `--leaves: ${countLeaves(node)}` },
       uplink && this._drawCable(uplink.from, uplink.to),
       internet && this._drawInternet(device, internet),
       this._drawNode(device, showAll),
@@ -294,15 +307,16 @@ class GrandstreamMapCard extends LiveCard {
     const facts = [
       ...[from, to].map(({ device, port }) => `${device.name} ${this._portName(port)}`),
       this._describe(live, speed),
-    ];
+      to.likely && this._text("likely"),
+    ].filter(Boolean);
     return this._drawButton(
       from,
       `cable ${live ? "live" : ""} ${slow ? "slow" : ""}`,
       facts.join(", "),
-      html("span", {}, from.port.short),
+      html("span", { class: "from" }, from.port.short),
       html("span", { class: "wire" }),
-      slow && html("span", { class: "speed" }, `${speed}M`),
-      html("span", {}, to.port.short),
+      this._drawRemark(slow && speed, to.likely),
+      html("span", { class: "to" }, to.port.short),
     );
   }
 
@@ -316,8 +330,18 @@ class GrandstreamMapCard extends LiveCard {
       facts.join(", "),
       icon(GLOBE),
       html("span", { class: "wire" }),
-      slow && html("span", { class: "speed" }, `${port.speed}M`),
-      html("span", {}, port.short),
+      this._drawRemark(slow && port.speed),
+      html("span", { class: "to" }, port.short),
+    );
+  }
+
+  _drawRemark(speed, likely) {
+    if (!speed && !likely) return null;
+    return html(
+      "span",
+      { class: "remark" },
+      likely && html("span", { class: "guess" }, "?"),
+      speed && html("span", { class: "speed" }, `${speed}M`),
     );
   }
 
@@ -336,18 +360,21 @@ class GrandstreamMapCard extends LiveCard {
   }
 
   _drawNode(device, showAll) {
-    const facts = [device.model, device.online ? this._countClients(device.clients) : this._text("offline")];
+    const isLive = (port) => Boolean(port.link) && port.enabled !== false;
     const parts = [
-      icon(ICONS[device.kind ?? "switch"]),
+      drawDevice(device.kind, device.online, device.ports, isLive),
       html(
         "span",
-        { class: "names" },
-        html("div", { class: "device-name", dir: "auto" }, device.name),
+        { class: "texts" },
         html(
           "div",
-          { class: "device-facts" },
-          facts.filter(Boolean).flatMap((fact, i) => [i ? " · " : null, html("bdi", {}, fact)]),
+          { class: "where" },
+          separate([`Grandstream ${device.model}`.trim()]),
+          " · ",
+          html("b", { dir: "auto" }, device.name),
         ),
+        html("div", { class: `headline ${device.online ? "" : "idle"}` }, this._summarize(device, isLive)),
+        this._drawFacts({ host: device.host, started: device.online && device.started }),
       ),
     ];
     const plugs = device.ports.filter((port) => this._isPlugShown(device, port, showAll));
@@ -365,9 +392,12 @@ class GrandstreamMapCard extends LiveCard {
     );
   }
 
-  _countClients(count) {
-    if (count == null) return null;
-    return count === 1 ? this._text("clientsOne") : this._text("clients", { count });
+  /** What matters most: the clients of an access point, or the ports in use. */
+  _summarize({ kind, online, clients, ports }, isLive) {
+    if (!online) return this._text("offline");
+    if (clients != null) return clients === 1 ? this._text("clientsOne") : this._text("clients", { count: clients });
+    if (kind === "access-point" || !ports.length) return this._text("online");
+    return this._text("connectedPorts", { count: ports.filter(isLive).length, total: ports.length });
   }
 
   /** The lines show the other ports. A port without link is only worth a place if the user gave it a name. */
@@ -412,7 +442,12 @@ class GrandstreamMapCard extends LiveCard {
   }
 
   _drawUnplaced(trees) {
-    const help = [this._text("unplacedHelp"), this._hass.user?.is_admin && this._text("unplacedSet")];
+    const wait = this._state.wait;
+    const soon = wait != null && formatDuration(this._language, wait + 59);
+    const help = [
+      soon ? this._text("unplacedSoon", { time: soon }) : this._text("unplacedHelp"),
+      this._hass.user?.is_admin && this._text("unplacedSet"),
+    ];
     return html(
       "div",
       { class: "unplaced" },
@@ -446,7 +481,8 @@ class GrandstreamMapCard extends LiveCard {
     // The traffic as seen from this port, also if only the other end answers.
     const swap = link && !device.online;
     const [rx, tx] = swap ? [link.port.tx, link.port.rx] : [port.rx, port.tx];
-    const origin = link ? (link.manual ? "setByYou" : "found") : port.manual && "setByYou";
+    const found = link?.likely ? "likely" : "found";
+    const origin = link ? (link.manual ? "setByYou" : found) : port.manual && "setByYou";
     const known = device.online || link?.device.online;
     const facts = [known ? this._describe(cable.live, cable.speed) : this._text("offline"), origin && this._text(origin)];
     const close = () => {

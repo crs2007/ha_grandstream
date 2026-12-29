@@ -319,7 +319,11 @@ async def test_map(
         (ap_id, True, 2),
     }
     assert state["links"] == []
-    port = state["devices"][0]["ports"][0]
+    assert state["wait"] > 0
+    router = next(device for device in state["devices"] if device["device_id"] == router_id)
+    assert router["host"] == entry.data[CONF_HOST]
+    assert router["started"] == entry.runtime_data.data.started.isoformat()
+    port = router["ports"][0]
     assert (port["key"], port["link"], port["speed"], port["manual"]) == ("eth0", True, 1000, False)
 
     hass.data[DATA_TOPOLOGY].async_connect((MAC, "eth0"), (AP_MAC, "eth0"))
@@ -327,6 +331,7 @@ async def test_map(
     link = {
         "ends": [{"device_id": router_id, "port": "eth0"}, {"device_id": ap_id, "port": "eth0"}],
         "manual": True,
+        "likely": False,
     }
     assert state["links"] == [link]
     assert state["devices"][0]["ports"][0]["manual"] is True

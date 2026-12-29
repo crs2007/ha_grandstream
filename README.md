@@ -163,13 +163,14 @@ If the cards are missing after installing or updating, reload the page in your b
 
 ## Network map
 
-The card **Grandstream network map** shows which port leads to which device, starting at the router: the port numbers at both ends of every cable, its speed, the clients of each access point, and what else is plugged in. On a narrow card, the map becomes an indented list.
+The card **Grandstream network map** shows which port leads to which device, starting at the router: the port numbers at both ends of every cable and its speed. Every device looks like itself, with its lights, the ports in use or the number of clients, how long it is up, its address, and what else is plugged in. On a narrow card, the map becomes an indented list.
 
 | On the map | Meaning |
 |---|---|
 | Green line or dot | 1 Gbit/s or faster |
 | Yellow line or dot | Slower than 1 Gbit/s |
 | Dashed line or circle | No link |
+| "?" beside a line | Likely, still being checked |
 | Faded device | Does not answer |
 | "Connection not known yet" | Devices whose cable was not found so far |
 
@@ -179,7 +180,7 @@ Tap a line or a port for its speed and traffic. Ports have the name you gave the
 
 Grandstream devices don't name their neighbours over SNMP. But what leaves one end of a cable arrives at the other, so the integration compares the traffic counters of all ports. Two ports are connected if both directions agree within 3% over 20 minutes and no other port comes close, twice in a row.
 
-- **It takes 30 to 40 minutes** after a start, and longer with an update interval above one minute. Connections that were found are remembered.
+- **The first connections show up after 6 to 10 minutes**, with a "?". They are certain after 30 to 40 minutes, and are then remembered. It takes longer with an update interval above one minute.
 - **Add every device.** Only devices that are set up in this integration can be found.
 - **A cable needs traffic**, at least 100 kB in each direction within 20 minutes. Until then, the connection stays unknown.
 - **Other devices in between are invisible**, such as an unmanaged switch. Its other traffic usually prevents a match, so set such a connection by hand.

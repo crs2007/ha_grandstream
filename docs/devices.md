@@ -42,10 +42,12 @@ No recorded device tells over SNMP what is plugged into its ports, so the [netwo
 |---|---|---|
 | 5 minutes | 19.0% | 2.5% |
 | 10 minutes | 11.3% | 5.8% |
-| 20 minutes (used) | 4.2% | 10.1% |
+| 20 minutes (used to be certain) | 4.2% | 10.1% |
 | Limit | 3% | 10% |
 
 The integration compares the last 20 minutes every 10 minutes, and believes a connection after two matches in a row. Tried from 58 starting moments in the two longer recordings, it found every cable within 30 minutes in 54 of them. All 19 that could be followed for 40 minutes were complete by then. No wrong connection was found. This is one home network on one day, and the periods overlap.
+
+**Likely connections:** the first comparison comes after 5 to 6 minutes, with the same limits. Its matches are shown as likely, are not remembered, and disappear once the ends differ. Replayed from many starting moments, the recordings with six cables had 5.3 and 5.9 of them on average after 10 minutes, and the one with five had all. None was wrong, but the wrong pairs come closer in this short time than after 20 minutes.
 
 - **Why averages:** the ends of a cable are read at different moments. A burst in between makes single readings differ by much more than the limit.
 - **Counters:** only 64-bit counters are compared. At 1 Gbit/s, 32-bit ones overflow every 34 seconds.

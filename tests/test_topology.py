@@ -14,6 +14,7 @@ import pytest
 
 from custom_components.grandstream.backends.base import PortStatus
 from custom_components.grandstream.topology import (
+    EARLY,
     MIN_POLLS,
     WINDOW,
     Pair,
@@ -40,7 +41,11 @@ CABLES: list[Pair] = [
 
 
 def _links(topology: Topology) -> dict[Pair, bool]:
-    return {link.ends: link.manual for link in topology.links}
+    return {link.ends: link.manual for link in topology.links if not link.likely}
+
+
+def _likely(topology: Topology) -> set[Pair]:
+    return {link.ends for link in topology.links if link.likely}
 
 
 def _pairs(*cables: Pair) -> set[Pair]:
@@ -180,6 +185,42 @@ def test_finds_all_links(topology: Topology) -> None:
     assert _links(topology) == {}
     network.run(FOUND - 28)
     assert _links(topology) == dict.fromkeys(_pairs(*CABLES), False)
+    assert _likely(topology) == set()
+
+
+def test_likely_links(topology: Topology) -> None:
+    """The first matches show up early. They tell how long that takes, and are not remembered."""
+    assert topology.wait is None
+    network = Network(topology, CABLES)
+    network.add((HALL, "p2"), 1_000, 8_000)
+    network.run(1)
+    assert topology.wait is not None
+    assert 0 < topology.wait <= WINDOW * EARLY
+    assert topology.links == []
+    network.run(WINDOW * EARLY / 60 + 1)
+    assert topology.wait is None
+    assert _links(topology) == {}
+    assert _likely(topology) == _pairs(*CABLES)
+    assert not topology._learned
+
+    # What the user sets, and a device that is gone, win at once.
+    topology.async_connect(("ap-1", "eth1"), (OFFICE, "p8"))
+    assert _likely(topology) == _pairs(*CABLES) - _pairs(CABLES[2])
+    topology.async_forget("ap-2")
+    assert _likely(topology) == _pairs(*CABLES) - _pairs(*CABLES[2:4])
+
+
+def test_wrong_likely_link(topology: Topology) -> None:
+    """A likely link disappears as soon as its ends differ, or one of them has no link."""
+    network = Network(topology, CABLES)
+    network.run(WINDOW * EARLY / 60 + 2)
+    assert _likely(topology) == _pairs(*CABLES)
+    network.silent = {"ap-3"}
+    network.unplugged = {("ap-2", "eth1")}
+    network.cables = [cable for cable in CABLES if cable != CABLES[3]]
+    network.add((OFFICE, "p1"), 200_000, 0)
+    network.run(3)
+    assert _likely(topology) == _pairs(*CABLES) - _pairs(CABLES[3])  # a silent device proves nothing
 
 
 @pytest.mark.parametrize("seed", range(5))
@@ -210,7 +251,7 @@ def test_internet_port_is_left_out(topology: Topology) -> None:
     """What passes through the internet port is not a cable to a device."""
     network = Network(topology, [(INTERNET, (HALL, "p7"))])
     network.run(FOUND)
-    assert _links(topology) == {}
+    assert topology.links == []
 
 
 def test_passing_on_is_ambiguous(topology: Topology) -> None:
@@ -220,7 +261,7 @@ def test_passing_on_is_ambiguous(topology: Topology) -> None:
     network.rates = dict.fromkeys(network.rates, (40_000, 9_000))
     network.same_wave = True
     network.run(40)
-    assert _links(topology) == {}
+    assert topology.links == []
 
 
 @pytest.mark.parametrize("interval", [15.0, 30.0, 120.0])
@@ -236,7 +277,7 @@ def test_small_counters_are_not_used(topology: Topology) -> None:
     network = Network(topology, CABLES)
     network.bits = 32
     network.run(FOUND)
-    assert _links(topology) == {}
+    assert topology.links == []
 
 
 def test_missed_polls(topology: Topology) -> None:
