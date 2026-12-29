@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 import re
 
+from homeassistant.const import CONF_HOST, CONF_URL
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity import Entity
@@ -39,6 +40,14 @@ def is_sfp(model: str | None, port: PortStatus) -> bool:
     return "sfp" in port.name.lower() or port.number in _SFP_SOCKETS.get(model or "", ())
 
 
+def web_page(entry: GrandstreamConfigEntry) -> str:
+    """Return the address of the device's web page: the one from the options, else the address of the device."""
+    if url := entry.options.get(CONF_URL):
+        return str(url)
+    host = entry.data[CONF_HOST]
+    return f"http://[{host}]/" if ":" in host else f"http://{host}/"
+
+
 class GrandstreamEntity(CoordinatorEntity[GrandstreamCoordinator]):
     """An entity of a device."""
 
@@ -57,6 +66,7 @@ class GrandstreamEntity(CoordinatorEntity[GrandstreamCoordinator]):
             name=identity.name or identity.model or MANUFACTURER,
             serial_number=identity.serial,
             sw_version=identity.firmware,
+            configuration_url=web_page(coordinator.config_entry),
         )
 
 

@@ -10,6 +10,7 @@ from unittest.mock import patch
 from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 import pytest
@@ -232,6 +233,47 @@ async def test_options(hass: HomeAssistant, router: FakeReader, entry: MockConfi
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.runtime_data.update_interval.total_seconds() == 60
     assert entry.options["check_firmware"] is False  # nothing is loaded from the internet unless chosen
+
+
+async def test_options_web_page(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """The link to the device can be changed and reset. An incomplete address, which breaks the setup, is refused."""
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    def link() -> str | None:
+        device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, MAC), entry.entry_id)
+        assert device
+        return device.configuration_url
+
+    assert link() == "http://192.0.2.1/"
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    for wrong in (
+        "192.0.2.1",
+        "switch.example:8443",
+        "https://",
+        "ftp://192.0.2.1",
+        "http://[2001:db8::1",
+        "http://a:b",
+    ):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"scan_interval": 60, "url": wrong}
+        )
+        assert (result["type"], result["errors"]) == (FlowResultType.FORM, {"url": "invalid_url"}), wrong
+    await _send_options(hass, result, {"scan_interval": 60, "url": " https://192.0.2.1:8443 "})
+    assert entry.options["url"] == "https://192.0.2.1:8443"
+    assert link() == "https://192.0.2.1:8443"
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    await _send_options(hass, result, {"scan_interval": 60})
+    assert "url" not in entry.options
+    assert link() == "http://192.0.2.1/"
+
+
+async def _send_options(hass: HomeAssistant, result: Any, data: dict[str, Any]) -> None:
+    result = await hass.config_entries.options.async_configure(result["flow_id"], data)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
 
 
 def _offered(result: Any) -> list[dict[str, str]] | None:

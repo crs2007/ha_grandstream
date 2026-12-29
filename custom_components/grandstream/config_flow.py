@@ -17,7 +17,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
-from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_USERNAME, UnitOfTime
+from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_URL, CONF_USERNAME, UnitOfTime
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
@@ -34,6 +34,7 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 import probatio as vol
+from yarl import URL
 
 from .backends.base import DeviceIdentity, GwnAuthError, GwnConnectionError, GwnError, GwnUnsupportedError
 from .backends.snmp import AUTH_PROTOCOLS, PRIV_PROTOCOLS, format_mac
@@ -100,6 +101,15 @@ def _check_keys(user_input: Mapping[str, Any]) -> dict[str, str]:
     if user_input[CONF_PRIV_PROTOCOL] != "none" and user_input[CONF_AUTH_PROTOCOL] == "none":
         errors[CONF_PRIV_PROTOCOL] = "privacy_needs_auth"
     return errors
+
+
+def _is_web_address(value: str) -> bool:
+    """Return True for a complete address. Home Assistant refuses to set up a device with any other."""
+    try:
+        url = URL(value)
+    except ValueError:
+        return False
+    return url.scheme in ("http", "https") and bool(url.host)
 
 
 def _sign_in_method(data: Mapping[str, Any]) -> str:
@@ -241,18 +251,21 @@ class GrandstreamConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class GrandstreamOptionsFlow(OptionsFlowWithReload):
-    """Change how often a device is read, whether to look for new firmware, and which ports can be turned off."""
+    """Change how often a device is read, its web page, the firmware check, and which ports can be turned off."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show the options."""
+        errors = {}
         if user_input is not None:
-            return self.async_create_entry(
-                data={
+            url = user_input.get(CONF_URL, "").strip()
+            if not url or _is_web_address(url):
+                options = {
                     CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
                     CONF_CHECK_FIRMWARE: user_input[CONF_CHECK_FIRMWARE],
                     CONF_CONTROLLED_PORTS: user_input.get(CONF_CONTROLLED_PORTS, []),
                 }
-            )
+                return self.async_create_entry(data={**options, CONF_URL: url} if url else options)
+            errors[CONF_URL] = "invalid_url"
         fields: dict[vol.Marker, Any] = {
             vol.Required(CONF_SCAN_INTERVAL, default=int(DEFAULT_SCAN_INTERVAL.total_seconds())): NumberSelector(
                 NumberSelectorConfig(
@@ -262,6 +275,7 @@ class GrandstreamOptionsFlow(OptionsFlowWithReload):
                     mode=NumberSelectorMode.BOX,
                 )
             ),
+            vol.Optional(CONF_URL): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
             vol.Required(CONF_CHECK_FIRMWARE, default=False): BooleanSelector(),
         }
         if ports := await self._async_port_options():
@@ -270,7 +284,12 @@ class GrandstreamOptionsFlow(OptionsFlowWithReload):
             )
         return self.async_show_form(
             step_id="init",
-            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), self.config_entry.options),
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(fields), self.config_entry.options if user_input is None else user_input
+            ),
+            errors=errors,
+            # Home Assistant does not allow web addresses in the translations.
+            description_placeholders={"example": "https://192.0.2.1:8443"},
         )
 
     async def _async_port_options(self) -> list[SelectOptionDict]:

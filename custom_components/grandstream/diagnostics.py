@@ -8,7 +8,7 @@ from dataclasses import asdict
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.const import CONF_HOST, CONF_USERNAME
+from homeassistant.const import CONF_HOST, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_AUTH_KEY, CONF_COMMUNITY, CONF_PRIV_KEY, CONF_WRITE_COMMUNITY
@@ -19,6 +19,7 @@ TO_REDACT = {
     CONF_COMMUNITY,
     CONF_HOST,
     CONF_PRIV_KEY,
+    CONF_URL,
     CONF_USERNAME,
     CONF_WRITE_COMMUNITY,
     "mac",
@@ -33,7 +34,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Grandst
     return {
         "entry": {
             "data": async_redact_data(dict(entry.data), TO_REDACT),
-            "options": dict(entry.options),
+            "options": async_redact_data(dict(entry.options), TO_REDACT),
         },
         "identity": async_redact_data(asdict(coordinator.identity), TO_REDACT),
         "last_update_success": coordinator.last_update_success,

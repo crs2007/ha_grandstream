@@ -992,7 +992,7 @@ class GrandstreamCard extends HTMLElement {
     );
   }
 
-  _drawActions({ outlet, place }) {
+  _drawActions({ device, outlet, place }) {
     const rows = [];
     if (outlet) {
       const on = outlet.state === "on";
@@ -1029,8 +1029,7 @@ class GrandstreamCard extends HTMLElement {
         rows.push(this._drawBox([question], close, [["cancel", close], [on ? "turnOff" : "turnOn", act, on]]));
       }
     }
-    const host = this._state?.host;
-    const address = asWebAddress(this._config.url) ?? (host && `http://${host.includes(":") ? `[${host}]` : host}/`);
+    const address = asWebAddress(this._config.url) ?? asWebAddress(device.configuration_url);
     if (address) {
       rows.push(
         html(

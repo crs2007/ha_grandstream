@@ -73,6 +73,26 @@ async def test_setup_and_unload(hass: HomeAssistant, router: FakeReader, entry: 
 
 
 @pytest.mark.parametrize(
+    ("host", "url"),
+    [
+        ("192.0.2.1", "http://192.0.2.1/"),
+        ("my_switch.example", "http://my_switch.example/"),
+        ("2001:db8::1", "http://[2001:db8::1]/"),
+        ("fe80::1%eth0", "http://[fe80::1%eth0]/"),
+    ],
+)
+async def test_web_page(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry, host: str, url: str) -> None:
+    """The device page links to the device, whatever kind of address it has."""
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "host": host})
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, MAC), entry.entry_id)
+    assert device
+    assert device.configuration_url == url
+
+
+@pytest.mark.parametrize(
     ("name", "number", "label"),
     [
         ("eth0.10", 2, "Port 2"),
@@ -298,11 +318,20 @@ async def test_diagnostics(hass: HomeAssistant, router: FakeReader, entry: MockC
     """Diagnostics help without telling who the user is."""
     entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(entry, data={**entry.data, "write_community": "example-writer"})
+    hass.config_entries.async_update_entry(entry, options={"url": "https://router.example"})
     await _setup(hass, entry)
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["identity"]["model"] == "GWN7003"
     assert [port["key"] for port in result["ports"]] == ["lo", "eth0", "br-lan"]
-    for private in ("192.0.2.1", "example-secret", "example-writer", MAC, "EXAMPLE0001", "Example router"):
+    for private in (
+        "192.0.2.1",
+        "example-secret",
+        "example-writer",
+        "router.example",
+        MAC,
+        "EXAMPLE0001",
+        "Example router",
+    ):
         assert private not in str(result)
 
 

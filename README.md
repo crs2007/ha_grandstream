@@ -63,9 +63,10 @@ To be offered later betas, enable the **Pre-release** switch of the repository, 
 
 Add each router, switch and access point separately. If its address changes later, Home Assistant can follow it when it sees the device's DHCP request.
 
-Three settings are in the options of the device entry:
+Four settings are in the options of the device entry:
 
 - **Update interval:** 15 to 600 seconds, 30 by default.
+- **Address of the web page:** where the link to the device leads, if it is not `http://` and the address of the device. See [Open the device's web page](#open-the-devices-web-page).
 - **Check for new firmware:** off by default. See [Firmware](#firmware).
 - **Ports to control:** none by default. See [Turn ports on and off](#turn-ports-on-and-off).
 
@@ -99,6 +100,12 @@ On the page of the integration, routers, switches and access points have their o
 Home Assistant has no setting for these colors and device icons, so the integration loads a small script into the user interface. Reload the page in your browser after installing or updating. If a new Home Assistant version changes these pages, the standard look returns and nothing else is affected.
 
 Received and sent need two readings, so they are unknown for the first interval after a start.
+
+## Open the device's web page
+
+The device page has a **Visit** link that opens the web page of the router, switch or access point, where you sign in as usual. The [dashboard cards](#dashboard-cards) have the same link.
+
+It leads to `http://` and the address of the device. If the web page uses `https://` or another port, enter its address in the options of the device entry, for example `https://192.0.2.1:8443`. Your browser opens the page directly, so it must be able to reach the device: away from home, that needs a VPN.
 
 ## Firmware
 
@@ -159,7 +166,7 @@ All options can be set in the card editor:
 | `name` | Replaces the area of the device |
 | `note` | Your own text below the ports |
 | `image` | Your own picture, such as `/local/switch.png` |
-| `url` | Address of the web page, if it is not `http://` and the address of the device |
+| `url` | Address of the web page for this card only. Without it, the card uses the [address of the device entry](#open-the-devices-web-page) |
 | `legend` | `false` hides the explanation of the lights |
 | `locked_ports` | Ports that cannot be turned off from this card |
 | `important_ports` | Ports that give a warning when they are off or have no link |

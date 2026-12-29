@@ -82,15 +82,20 @@
         "title": "Options",
         "data": {
           "scan_interval": "Update interval",
+          "url": "Address of the web page",
           "check_firmware": "Check for new firmware",
           "controlled_ports": "Ports to control"
         },
         "data_description": {
           "scan_interval": "How often the device is read.",
+          "url": "Where the link on the device page and on the cards leads. Leave it empty to use http and the address of the device. Enter it if the web page uses https or another port, for example {example}.",
           "check_firmware": "Loads Grandstream's public firmware page once a day and tells you when there is a newer version for this model. Nothing about your devices is sent, and nothing is installed.",
           "controlled_ports": "Each chosen port gets a switch that turns it on and off. Never choose a port that leads to Home Assistant or to the internet: once off, you may not be able to turn it on from here. A router's internet port is left out if the router names it. A switch does not tell which port leads to the router, so check that yourself."
         }
       }
+    },
+    "error": {
+      "invalid_url": "Enter a complete address that starts with http or https, for example {example}."
     }
   },
   "entity": {

@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- A link on the device page that opens the web page of the device. If that uses `https://` or another port, its address can be set in the options, also for the dashboard cards. Tested with simulated devices only.
 - Firmware: shows the installed and the newest version, and Home Assistant lists the update. Off by default, because it loads Grandstream's public firmware page once a day. Turn it on per device in the options. It installs nothing. Tested with simulated devices and the real page.
 
 ### Fixed
