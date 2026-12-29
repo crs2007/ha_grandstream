@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from http import HTTPStatus
+from pathlib import Path
 from unittest.mock import patch
 
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
@@ -16,12 +17,12 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
-from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
+from custom_components.grandstream import _fingerprint
 from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, PortStatus
 from custom_components.grandstream.const import DOMAIN
@@ -169,6 +170,16 @@ async def test_link_speed(
     assert state.attributes["link_speed"] == expected
 
 
+def test_fingerprint(tmp_path: Path) -> None:
+    """Changed files get a new address, or browsers would go on with the old ones."""
+    for name in ("cards.js", "map.js"):
+        (tmp_path / name).write_text("old")
+    old = _fingerprint(tmp_path)
+    assert _fingerprint(tmp_path) == old
+    (tmp_path / "map.js").write_text("new")
+    assert _fingerprint(tmp_path) != old
+
+
 async def test_frontend_modules(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, router: FakeReader, entry: MockConfigEntry
 ) -> None:
@@ -177,9 +188,10 @@ async def test_frontend_modules(
     hass.config.components.add("frontend")  # the real one needs a package that is not installed for tests
     hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *_: None, [])
     assert await async_setup_component(hass, DOMAIN, {})
-    version = (await async_get_integration(hass, DOMAIN)).version
-    urls = {f"/grandstream/{version}/{name}" for name in ("cards.js", "device-icons.js", "map.js")}
-    assert hass.data[DATA_EXTRA_MODULE_URL].urls == urls
+    urls = hass.data[DATA_EXTRA_MODULE_URL].urls
+    folders, names = zip(*(url.rsplit("/", 1) for url in urls), strict=True)
+    assert sorted(names) == ["cards.js", "device-icons.js", "map.js"]
+    assert len(set(folders)) == 1  # the files import each other
 
     client = await hass_client_no_auth()
     scripts = {}
