@@ -26,3 +26,4 @@ CLAUDE.md
 *.walk
 *.raw
 .coverage
+examples/
