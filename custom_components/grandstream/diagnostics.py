@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_AUTH_KEY, CONF_COMMUNITY, CONF_PRIV_KEY, CONF_WRITE_COMMUNITY
 from .coordinator import GrandstreamConfigEntry
+from .topology import DATA_TOPOLOGY
 
 TO_REDACT = {
     CONF_AUTH_KEY,
@@ -30,6 +31,12 @@ TO_REDACT = {
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> dict[str, Any]:
     """Return what is needed to debug a problem."""
     coordinator = entry.runtime_data
+    links = hass.data[DATA_TOPOLOGY].links
+    # Numbers instead of addresses. This device is always 0.
+    numbers = {coordinator.identity.mac: 0}
+    for link in links:
+        for mac, _ in link.ends:
+            numbers.setdefault(mac, len(numbers))
     return {
         "entry": {
             "data": async_redact_data(dict(entry.data), TO_REDACT),
@@ -40,4 +47,13 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Grandst
         "last_error": type(coordinator.last_exception).__name__ if coordinator.last_exception else None,
         # Interface names (eth0, br-lan) are kept: they are needed and not personal.
         "ports": [asdict(port) for port in coordinator.data.ports.values()],
+        "wifi_clients": coordinator.data.wifi_clients,
+        "links": [
+            {
+                "ends": [{"device": numbers[mac], "port": key} for mac, key in link.ends],
+                "manual": link.manual,
+                "difference": link.difference,
+            }
+            for link in links
+        ],
     }

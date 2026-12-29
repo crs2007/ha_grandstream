@@ -51,3 +51,4 @@ GS_AP_MODEL: Final = "1.3.6.1.4.1.42397.1.1.2.1"
 GS_AP_NAME: Final = "1.3.6.1.4.1.42397.1.1.2.2"
 GS_AP_MAC: Final = "1.3.6.1.4.1.42397.1.1.2.3"
 GS_AP_FIRMWARE: Final = "1.3.6.1.4.1.42397.1.1.2.4"
+GS_AP_CLIENTS: Final = "1.3.6.1.4.1.42397.1.1.3.3.1.1"  # one row per connected client, with only its row number

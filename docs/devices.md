@@ -25,13 +25,30 @@
 | PoE, temperature | No | No | No |
 | Port turned on or off | Yes | Yes | Not checked |
 | Port of the default route | Yes | No | Not a port, but a bridge |
+| Neighbours (LLDP) and learned addresses per port | No | No, the list is empty | No |
 
 ## What is known to be missing
 
-- **Not read yet:** WAN state, clients, CPU and memory.
+- **Not read yet:** WAN state, the clients of routers, CPU and memory. Of the access points' clients, only the number is read.
 - **WAN state:** the GWN7003 returns nothing for the WAN table of Grandstream's MIB. Its default route names the WAN interface instead (`eth0.4` on the recorded one), whose link, speed and counters are in the standard interface table. Grandstream's "Device IPv4" is the address of that interface. This does not tell whether the internet works behind it, and it is untested with two WANs or PPPoE.
 - **Router and access point interfaces:** the GWN7003 and GWN7670 mark almost all interfaces as physical, including virtual ones, so known internal names are left out. On the GWN7003, `eth0` is always up without a speed and carries the ports. The sockets have consecutive MAC addresses that start with the one of `eth0`: sockets 1 to 5 are `eth0.9` to `eth0.13`, 6 to 10 are `eth0.1` to `eth0.5`, and 11 is `ae_wan`. Links and the web page confirm sockets 2, 3, 4, 9 and 11; the others follow from the addresses. `eth0.6` and `eth0.7` share the dummy address `00:aa:bb:01:23:40` and are not sockets. A port whose MAC address was changed by the user keeps its interface name.
 - **Access point clients:** on the GWN7670 the columns are one place further than in Grandstream's MIB (January 2026): 1 is a row number, 2 the MAC address, 3 the IP address, and so on.
+
+## Finding connections
+
+No recorded device tells over SNMP what is plugged into its ports, so the [network map](../README.md#network-map) compares traffic counters. The limits come from three recordings on 2026-12-29 of 23 to 50 minutes, read every 30 seconds. The network has one GWN7003, two GWN7711P and four access points, with six cables between them. One access point and its cable are missing in the first recording.
+
+| Time compared | Largest difference between the ends of a cable | Closest wrong pair |
+|---|---|---|
+| 5 minutes | 19.0% | 2.5% |
+| 10 minutes | 11.3% | 5.8% |
+| 20 minutes (used) | 4.2% | 10.1% |
+| Limit | 3% | 10% |
+
+The integration compares the last 20 minutes every 10 minutes, and believes a connection after two matches in a row. Tried from 58 starting moments in the two longer recordings, it found every cable within 30 minutes in 54 of them. All 19 that could be followed for 40 minutes were complete by then. No wrong connection was found. This is one home network on one day, and the periods overlap.
+
+- **Why averages:** the ends of a cable are read at different moments. A burst in between makes single readings differ by much more than the limit.
+- **Counters:** only 64-bit counters are compared. At 1 Gbit/s, 32-bit ones overflow every 34 seconds.
 
 ## Turning ports on and off
 

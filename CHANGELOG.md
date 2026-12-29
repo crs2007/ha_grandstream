@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Routers, switches and access points have their own icons on the page of the integration.
 - The icons of links, port switches and Online are colored by state on the device page. A link is green, amber below 1 Gbit/s, and grey when disconnected; its speed is the new attribute `link_speed`.
 - Dashboard cards for routers, switches and access points. They show the ports with their lights, speed and traffic, warn about important ports, turn chosen ports on and off, and can switch the outlet that powers the device. The integration loads them itself, so no dashboard resource is needed.
+- A dashboard card with a map of the network: which port leads to which device, with speed, traffic and the number of Wi-Fi clients. The integration finds the connections by comparing traffic, which takes 30 to 40 minutes, and administrators can set them by hand.
 
 ### Changed
 

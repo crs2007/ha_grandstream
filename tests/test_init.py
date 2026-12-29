@@ -25,9 +25,11 @@ from custom_components.grandstream.backends.base import GwnAuthError, GwnConnect
 from custom_components.grandstream.const import DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
 from custom_components.grandstream.entity import SFP_ICON, is_sfp, port_label
+from custom_components.grandstream.topology import DATA_TOPOLOGY
 
 from .conftest import MAC, FakeReader
 
+OTHER_MAC = "00:00:5e:00:53:02"
 PORT_KEYS = ("link", "speed", "rx", "tx")
 
 
@@ -174,7 +176,7 @@ async def test_frontend_modules(
     hass.data[DATA_EXTRA_MODULE_URL] = UrlManager(lambda *_: None, [])
     assert await async_setup_component(hass, DOMAIN, {})
     version = (await async_get_integration(hass, DOMAIN)).version
-    urls = {f"/grandstream/{version}/{name}" for name in ("cards.js", "device-icons.js")}
+    urls = {f"/grandstream/{version}/{name}" for name in ("cards.js", "device-icons.js", "map.js")}
     assert hass.data[DATA_EXTRA_MODULE_URL].urls == urls
 
     client = await hass_client_no_auth()
@@ -297,10 +299,15 @@ async def test_diagnostics(hass: HomeAssistant, router: FakeReader, entry: MockC
     entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(entry, data={**entry.data, "write_community": "example-writer"})
     await _setup(hass, entry)
+    topology = hass.data[DATA_TOPOLOGY]
+    topology.async_connect((OTHER_MAC, "p1"), (MAC, "eth0"))
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["identity"]["model"] == "GWN7003"
+    assert result["wifi_clients"] is None
+    ends = [{"device": 0, "port": "eth0"}, {"device": 1, "port": "p1"}]
+    assert result["links"] == [{"ends": ends, "manual": True, "difference": None}]
     assert [port["key"] for port in result["ports"]] == ["lo", "eth0", "br-lan"]
-    for private in ("192.0.2.1", "example-secret", "example-writer", MAC, "EXAMPLE0001", "Example router"):
+    for private in ("192.0.2.1", "example-secret", "example-writer", MAC, OTHER_MAC, "EXAMPLE0001", "Example router"):
         assert private not in str(result)
 
 

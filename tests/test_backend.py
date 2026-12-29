@@ -14,7 +14,7 @@ from custom_components.grandstream.backends.base import (
     GwnUplinkError,
     GwnWriteError,
 )
-from custom_components.grandstream.backends.snmp import SnmpBackend, format_mac, text
+from custom_components.grandstream.backends.snmp import SnmpBackend, SnmpValue, format_mac, text
 from custom_components.grandstream.coordinator import counter_rate
 
 from .conftest import FakeReader, load_walk
@@ -273,6 +273,22 @@ async def _backend() -> tuple[SnmpBackend, FakeReader]:
     backend = SnmpBackend(reader)
     await backend.async_get_status()
     return backend, reader
+
+
+async def test_wifi_clients() -> None:
+    """Only access points count their clients, and only by row, without reading who they are."""
+    backend, reader = await _backend()
+    assert await backend.async_get_wifi_clients() is None
+
+    values: dict[str, SnmpValue] = {f"{oids.GS_AP_MAC}.0": b"00:00:5E:00:53:02"}
+    reader = FakeReader(values)
+    backend = SnmpBackend(reader)
+    assert await backend.async_get_wifi_clients() == 0
+    values |= {f"{oids.GS_AP_CLIENTS}.1": 1, f"{oids.GS_AP_CLIENTS}.2": 2}
+    assert await backend.async_get_wifi_clients() == 2
+    reader.error = GwnConnectionError("no answer")
+    with pytest.raises(GwnConnectionError):
+        await backend.async_get_wifi_clients()
 
 
 async def test_set_port() -> None:

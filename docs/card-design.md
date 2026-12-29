@@ -1,6 +1,6 @@
 # Card design
 
-The standard for the dashboard cards in `custom_components/grandstream/frontend/cards.js`. Routers, switches and access points share one template, so that a new model needs no new card. For how to use the cards, see the [README](../README.md#dashboard-cards).
+The standard for the dashboard cards in `custom_components/grandstream/frontend`. Routers, switches and access points share one template in `cards.js`, so that a new model needs no new card. The [network map](#network-map) in `map.js` has its own. For how to use the cards, see the [README](../README.md#dashboard-cards).
 
 ## Principles
 
@@ -58,6 +58,24 @@ The number of ports decides the layout:
 | More than 12 | Two rows as on a rack switch, odd numbers on top, in blocks of 12. No labels, and a slow port has a yellow, underlined number | GWN7803, GWN7806 |
 
 SFP sockets always form a group of their own after the RJ45 sockets. The panel runs from left to right in every language, because the sockets of a device do.
+
+## Network map
+
+The map follows the same principles, colours, sizes and texts. Both kinds of cards extend `LiveCard`, which holds what they share: following the data, waiting with a redraw while something is pressed, and the details box.
+
+| # | Part | Content |
+|---|---|---|
+| 1 | Title | `Network map`, or the user's title |
+| 2 | Headline | `6 of 6 online`, orange if one is offline |
+| 3 | Tree | Internet, router, and every device below the one that leads to it |
+| 4 | Unknown | Devices without a known connection, with one sentence on what to do. No lines between them |
+| 5 | Details | Only for the line or port that was tapped, with the choice for administrators |
+| 6 | Explanation | Colours and lines |
+
+- **Width decides the layout:** a tree if every device at the bottom has a column of 136, else an indented list.
+- **A line** has the port numbers at both ends. A port without a known device is a plug inside its device.
+- **A found connection and one set by hand look the same.** The details say which it is.
+- **While a list of choices is open**, the map is not redrawn, for at most 30 seconds.
 
 ## Interaction
 
@@ -122,4 +140,4 @@ Most models need nothing: the card takes the kind, ports, numbers and sockets fr
 
 New information, such as the number of Wi-Fi clients, goes into the corner if it is one number, and into an action row if it leads somewhere.
 
-Check a change at 340, 500 and 900 pixels wide, with 2, 8, 11, 28 and 52 ports, in dark, light and Hebrew, online and offline.
+Check a change at 340, 500 and 900 pixels wide, with 2, 8, 11, 28 and 52 ports, in dark, light and Hebrew, online and offline. Check the map at the same widths, with known and unknown connections.

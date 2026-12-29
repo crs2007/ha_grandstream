@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 from homeassistant.components import websocket_api
@@ -18,7 +19,8 @@ from homeassistant.loader import async_get_integration
 
 from .const import CONF_CONTROLLED_PORTS, DOMAIN, FRONTEND_MODULES, FRONTEND_URL
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, async_create_backend
-from .websocket import async_subscribe_device
+from .topology import DATA_TOPOLOGY, Topology
+from .websocket import async_set_connection, async_subscribe_device, async_subscribe_map
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
@@ -26,7 +28,10 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Add the cards and device icons to the user interface, if there is one."""
-    websocket_api.async_register_command(hass, async_subscribe_device)
+    topology = hass.data[DATA_TOPOLOGY] = Topology(hass)
+    await topology.async_load()
+    for command in (async_subscribe_device, async_subscribe_map, async_set_connection):
+        websocket_api.async_register_command(hass, command)
     if "frontend" in hass.config.components:
         # The version is part of the address, so that browsers do not mix files of two versions.
         url = f"{FRONTEND_URL}/{(await async_get_integration(hass, DOMAIN)).version}"
@@ -46,9 +51,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     _async_remove_unwanted_entities(hass, entry)
+    _async_compare_traffic(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+@callback
+def _async_compare_traffic(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> None:
+    """Give every poll to the map, which finds out what the ports are connected to."""
+    coordinator = entry.runtime_data
+    topology = hass.data[DATA_TOPOLOGY]
+    mac = coordinator.identity.mac
+
+    @callback
+    def update() -> None:
+        if not coordinator.last_update_success or coordinator.update_interval is None:
+            topology.async_pause(mac)
+            return
+        data = coordinator.data
+        interval = coordinator.update_interval.total_seconds()
+        topology.async_add_poll(mac, data.measured, interval, data.started, data.ports, data.uplinks)
+
+    entry.async_on_unload(coordinator.async_add_listener(update))
+    entry.async_on_unload(partial(topology.async_pause, mac))
+    update()
 
 
 @callback
@@ -69,3 +96,9 @@ def _async_remove_unwanted_entities(hass: HomeAssistant, entry: GrandstreamConfi
 async def async_unload_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> bool:
     """Remove one device."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> None:
+    """Forget the connections of a device that was removed."""
+    if entry.unique_id and (topology := hass.data.get(DATA_TOPOLOGY)):
+        topology.async_forget(entry.unique_id)

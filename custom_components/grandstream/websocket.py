@@ -4,21 +4,24 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange, ConfigEntryState
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import probatio
 
 from .const import DOMAIN
 from .coordinator import GrandstreamConfigEntry, PortRates
 from .entity import is_sfp, port_label
+from .topology import DATA_TOPOLOGY, PortId
 
 
 @callback
@@ -30,11 +33,38 @@ def _async_get_entry(hass: HomeAssistant, device_id: str) -> GrandstreamConfigEn
 
 
 @callback
+def _async_get_online_entity(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> str | None:
+    """Return the entity that decides who may read the device."""
+    return er.async_get(hass).async_get_entity_id(Platform.BINARY_SENSOR, DOMAIN, f"{entry.unique_id}_online")
+
+
+@callback
+def _async_may_read(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, entry: GrandstreamConfigEntry
+) -> bool:
+    online = _async_get_online_entity(hass, entry)
+    return not online or connection.user.permissions.check_entity(online, POLICY_READ)
+
+
+@callback
 def _async_describe(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> dict[str, Any]:
     """Return what a card shows."""
     host = entry.data[CONF_HOST]
     if entry.state is not ConfigEntryState.LOADED:
         return {"online": False, "host": host, "started": None, "ports": []}
+    coordinator = entry.runtime_data
+    data = coordinator.data
+    return {
+        "online": coordinator.last_update_success,
+        "host": host,
+        "started": data.started.isoformat() if data.started else None,
+        "ports": _async_describe_ports(hass, entry),
+    }
+
+
+@callback
+def _async_describe_ports(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> list[dict[str, Any]]:
+    """Return the network ports of a loaded device."""
     coordinator = entry.runtime_data
     data = coordinator.data
     registry = er.async_get(hass)
@@ -68,11 +98,81 @@ def _async_describe(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> dict[
                 "switch": switch and switch.entity_id,
             }
         )
+    return ports
+
+
+@callback
+def _async_remember_ports(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> list[dict[str, Any]]:
+    """Return the ports of a device that is not loaded, as far as their entities tell."""
+    ports = []
+    for entity in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
+        found = re.fullmatch(rf"{re.escape(entry.unique_id or '')}_port_(.+)_link", entity.unique_id)
+        if not found:
+            continue
+        name = entity.original_name or found[1]
+        number = re.fullmatch(r"Port (\d+)", name)  # see port_label
+        ports.append(
+            {
+                "key": found[1],
+                "name": entity.name or name,
+                "label": entity.name,
+                "number": int(number[1]) if number else None,
+                "internet": False,
+                "link": None,
+                "enabled": None,
+                "speed": None,
+                "rx": None,
+                "tx": None,
+                "entity": None if entity.disabled else entity.entity_id,
+            }
+        )
+    return ports
+
+
+@callback
+def _async_map_ports(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> list[dict[str, Any]]:
+    """Return the ports of a device, also if it did not answer since Home Assistant started."""
+    if entry.state is ConfigEntryState.LOADED:
+        return _async_describe_ports(hass, entry)
+    return _async_remember_ports(hass, entry)
+
+
+@callback
+def _async_describe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnection) -> dict[str, Any]:
+    """Return all devices that the user may read, and how they are connected."""
+    topology = hass.data[DATA_TOPOLOGY]
+    registry = dr.async_get(hass)
+    ids: dict[str, str] = {}  # MAC address: device ID
+    devices = []
+    entry: GrandstreamConfigEntry
+    for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False, include_disabled=False):
+        mac = entry.unique_id
+        device = mac and registry.async_get_device_by_identifier((DOMAIN, mac), entry.entry_id)
+        if not mac or not device or not _async_may_read(hass, connection, entry):
+            continue
+        ids[mac] = device.id
+        loaded = entry.state is ConfigEntryState.LOADED
+        ports = _async_map_ports(hass, entry)
+        for port in ports:
+            port["manual"] = topology.is_manual((mac, port["key"]))
+        devices.append(
+            {
+                "device_id": device.id,
+                "online": loaded and entry.runtime_data.last_update_success,
+                "clients": entry.runtime_data.data.wifi_clients if loaded else None,
+                "ports": ports,
+            }
+        )
     return {
-        "online": coordinator.last_update_success,
-        "host": host,
-        "started": data.started.isoformat() if data.started else None,
-        "ports": ports,
+        "devices": devices,
+        "links": [
+            {
+                "ends": [{"device_id": ids[mac], "port": key} for mac, key in link.ends],
+                "manual": link.manual,
+            }
+            for link in topology.links
+            if all(mac in ids for mac, _ in link.ends)
+        ],
     }
 
 
@@ -88,9 +188,8 @@ def async_subscribe_device(
     if entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown device")
         return
-    online = er.async_get(hass).async_get_entity_id(Platform.BINARY_SENSOR, DOMAIN, f"{entry.unique_id}_online")
-    if online and not connection.user.permissions.check_entity(online, POLICY_READ):
-        raise Unauthorized(entity_id=online)
+    if not _async_may_read(hass, connection, entry):
+        raise Unauthorized(entity_id=_async_get_online_entity(hass, entry))
 
     stop_listening: CALLBACK_TYPE | None = None
 
@@ -124,3 +223,69 @@ def async_subscribe_device(
     connection.subscriptions[msg["id"]] = unsubscribe
     connection.send_result(msg["id"])
     follow()
+
+
+@websocket_api.websocket_command({probatio.Required("type"): "grandstream/subscribe_map"})
+@callback
+def async_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Send the map of all devices now, after every poll, and when a device is added, reloaded or removed."""
+
+    @callback
+    def send() -> None:
+        connection.send_event(msg["id"], _async_describe_map(hass, connection))
+
+    @callback
+    def entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if entry.domain == DOMAIN:
+            send()
+
+    stop_listening = hass.data[DATA_TOPOLOGY].async_add_listener(send)
+    stop_following = async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed)
+
+    @callback
+    def unsubscribe() -> None:
+        stop_listening()
+        stop_following()
+
+    connection.subscriptions[msg["id"]] = unsubscribe
+    connection.send_result(msg["id"])
+    send()
+
+
+_PORT: dict[Any, Any] = {probatio.Required("device_id"): str, probatio.Required("port"): str}
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "grandstream/set_connection",
+        **_PORT,
+        probatio.Required("connected_to"): probatio.Any("automatic", "other", _PORT),
+    }
+)
+@websocket_api.require_admin
+@callback
+def async_set_connection(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Let the user correct what a port is connected to."""
+
+    def find(place: dict[str, Any]) -> PortId | None:
+        entry = _async_get_entry(hass, place["device_id"])
+        if entry is None or entry.unique_id is None:
+            return None
+        known = any(port["key"] == place["port"] for port in _async_map_ports(hass, entry))
+        return (entry.unique_id, place["port"]) if known else None
+
+    topology = hass.data[DATA_TOPOLOGY]
+    target = msg["connected_to"]
+    port = find(msg)
+    other = find(target) if isinstance(target, dict) else None
+    if port is None or (isinstance(target, dict) and other is None):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown port")
+        return
+    if other and other[0] == port[0]:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_ALLOWED, "Both ports are on the same device")
+        return
+    if target == "automatic":
+        topology.async_set_automatic(port)
+    else:
+        topology.async_connect(port, other)
+    connection.send_result(msg["id"])
