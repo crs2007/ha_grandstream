@@ -135,13 +135,13 @@ This was tried on two ports of a GWN7003 and one of a GWN7711P, all without a ca
 
 ## Dashboard cards
 
-The integration brings three cards: **Grandstream router**, **Grandstream switch** and **Grandstream access point**. There is nothing else to install or to add to the dashboard resources. They were tested with recorded and simulated devices, not yet with real ones.
+The integration brings a card for each kind of device, **Grandstream router**, **Grandstream switch** and **Grandstream access point**, and a [map of the network](#network-map). There is nothing else to install or to add to the dashboard resources. The device cards were tested with recorded and simulated devices, not yet with real ones.
 
 1. Edit a dashboard and choose **Add card**.
 2. Under **By card**, search for `Grandstream`. Under **By entity**, choose any entity of the device and the card is suggested.
 3. Choose the device and, if you like, another name.
 
-Every card shows a picture of the device, how many ports are connected, how long it is running, its address and its ports:
+Every device card shows a picture of the device, how many ports are connected, how long it is running, its address and its ports:
 
 | On the card | Meaning |
 |---|---|
@@ -193,6 +193,48 @@ power_switch: switch.office_outlet
 ```
 
 If the cards are missing after installing or updating, reload the page in your browser.
+
+## Network map
+
+The card **Grandstream network map** shows which port leads to which device, starting at the router: the port numbers at both ends of every cable and its speed. Every device looks like itself, with its lights, the ports in use or the number of clients, how long it is up, its address, and what else is plugged in. On a narrow card, the map becomes an indented list.
+
+| On the map | Meaning |
+|---|---|
+| Green line or dot | 1 Gbit/s or faster |
+| Yellow line or dot | Slower than 1 Gbit/s |
+| Dashed line or circle | No link |
+| "?" beside a line | Likely, still being checked |
+| Faded device | Does not answer |
+| "Connection not known yet" | Devices whose cable was not found so far |
+
+Tap a line or a port for its speed and traffic. Ports have the name you gave their link entity, such as "Printer".
+
+### How connections are found
+
+Grandstream devices don't name their neighbours over SNMP. But what leaves one end of a cable arrives at the other, so the integration compares the traffic counters of all ports. Two ports are connected if both directions agree within 3% over 20 minutes and no other port comes close, twice in a row.
+
+- **The first connections show up after 6 to 10 minutes**, with a "?". They are certain after 30 to 40 minutes, and are then remembered. It takes longer with an update interval above one minute.
+- **Add every device.** Only devices that are set up in this integration can be found.
+- **A cable needs traffic**, at least 100 kB in each direction within 20 minutes. Until then, the connection stays unknown.
+- **Other devices in between are invisible**, such as an unmanaged switch. Its other traffic usually prevents a match, so set such a connection by hand.
+- **With SNMP v1**, connections must be set by hand, because its counters overflow too quickly.
+
+### Set a connection by hand
+
+As an administrator, tap the port or the line, choose what it is **connected to**, and save. "Something else" means that no Grandstream device is on that port. "Automatic" returns to what the integration finds. What you set always wins over what was found, for all users and cards.
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `title` | Replaces "Network map" |
+| `hide_unnamed` | `true` shows only Grandstream devices and ports that you gave a name |
+
+```yaml
+type: custom:grandstream-map-card
+title: Home
+hide_unnamed: true
+```
 
 ## Problems
 

@@ -14,6 +14,9 @@
 | "The device did not confirm the change" | The device stopped answering or changed its ports. If the port leads to Home Assistant, turn it on again on the device's web page, through another port. |
 | A port is missing under "Ports to control" | It carries the internet connection, or the device does not report whether it is turned on. |
 | No link entity for a port | The device may describe its ports differently. Download the diagnostics, which list every interface, and open a device support issue. |
+| A device stays under "Connection not known yet" on the map | Most connections show up 6 to 10 minutes after Home Assistant started, the others within 40 minutes with some traffic on the cable. The card says when the first ones are expected. If another device is in between, such as an unmanaged switch, or the device uses SNMP v1, tap the port and set the connection. |
+| A connection on the map is wrong | Tap the line, choose the right port or "Something else", and save. After moving a cable, the old connection disappears by itself within about 40 minutes with traffic. |
+| The map shows no internet line | The router does not name the port in its default route. |
 
 ## Check SNMP without Home Assistant
 

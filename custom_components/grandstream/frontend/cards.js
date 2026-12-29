@@ -4,6 +4,7 @@
 // Dashboard cards for routers, switches and access points. All follow one template, described in
 // docs/card-design.md: picture, name, status, panel with the ports, note and actions. The data comes
 // from the integration itself (websocket.py), because most entities of a port are turned off by default.
+// The network map (map.js) uses the same texts, colors and base class.
 //
 // Names come from the devices: always add them as text, never as HTML.
 
@@ -12,8 +13,8 @@ import { ICONS, interfaceReady, isOurs, kindOf } from "./device-icons.js";
 const RETRY_MS = 5000; // after a restart, Home Assistant answers before the integration is ready
 const HOLD_MS = 500;
 const LABELED = 12; // more ports are drawn in two compact rows, without labels
-const GIGABIT = 1000;
-const DOCUMENTATION = "https://github.com/crs2007/ha_grandstream#dashboard-cards";
+export const GIGABIT = 1000;
+export const DOCUMENTATION = "https://github.com/crs2007/ha_grandstream#dashboard-cards";
 
 // Sockets that can power a device. No device tells this: list a model only if its data sheet does.
 const POE_SOCKETS = [
@@ -87,6 +88,32 @@ const TEXTS = {
     portsHelp: "Numbers as shown on the card, such as 5.",
     importantHelp: "The card warns when one of these has no link.",
     notesHelp: "For example 2: Every Zigbee device stops.",
+    map: "Grandstream network map",
+    mapDescription: "Which port leads to which device, and what else is plugged in.",
+    mapTitle: "Network map",
+    mapEmpty: "There is no Grandstream device to show.",
+    devicesOnline: "{count} of {total} online",
+    clientsOne: "1 client",
+    clients: "{count} clients",
+    unknownDevice: "Unknown device",
+    unplaced: "Connection not known yet",
+    unplacedHelp: "A connection shows up after some time with traffic.",
+    unplacedSoon: "The first connections show up in about {time}.",
+    unplacedSet: "You can also tap a port and set it.",
+    legendMap: "Green: 1 Gbit/s or more. Yellow: slower. Dashed: no link. Tap a line or port for details.",
+    port: "Port {port}",
+    found: "Found by comparing traffic",
+    likely: "Likely, still being checked",
+    legendLikely: "?: likely, still being checked.",
+    setByYou: "Set by you",
+    connectedTo: "Connected to",
+    automatic: "Automatic",
+    somethingElse: "Something else",
+    save: "Save",
+    notSaved: "This could not be saved.",
+    title: "Title",
+    hide_unnamed: "Hide unknown devices",
+    hideHelp: "Shows only Grandstream devices and ports that you gave a name.",
   },
   he: {
     router: "נתב Grandstream",
@@ -153,6 +180,32 @@ const TEXTS = {
     portsHelp: "מספרים כפי שמוצגים בכרטיס, לדוגמה 5.",
     importantHelp: "הכרטיס מזהיר כשאין חיבור באחד מהם.",
     notesHelp: "לדוגמה ‎2: כל התקני ה־Zigbee מפסיקים לעבוד.",
+    map: "מפת הרשת של Grandstream",
+    mapDescription: "איזה פורט מוביל לאיזה התקן, ומה עוד מחובר.",
+    mapTitle: "מפת הרשת",
+    mapEmpty: "אין התקן Grandstream להצגה.",
+    devicesOnline: "{count} מתוך {total} פועלים",
+    clientsOne: "לקוח אחד",
+    clients: "{count} לקוחות",
+    unknownDevice: "התקן לא מוכר",
+    unplaced: "החיבור עדיין לא ידוע",
+    unplacedHelp: "חיבור מופיע אחרי זמן מה עם תעבורה.",
+    unplacedSoon: "החיבורים הראשונים יופיעו בעוד {time} בערך.",
+    unplacedSet: "אפשר גם ללחוץ על פורט ולקבוע אותו.",
+    legendMap: "ירוק: \u20661 Gbit/s\u2069 ומעלה. צהוב: איטי יותר. מקווקו: אין חיבור. לחיצה על קו או פורט מציגה פרטים.",
+    port: "פורט {port}",
+    found: "נמצא לפי השוואת תעבורה",
+    likely: "סביר, עדיין בבדיקה",
+    legendLikely: "?: סביר, עדיין בבדיקה.",
+    setByYou: "נקבע על ידך",
+    connectedTo: "מחובר אל",
+    automatic: "אוטומטי",
+    somethingElse: "משהו אחר",
+    save: "שמירה",
+    notSaved: "השמירה נכשלה.",
+    title: "כותרת",
+    hide_unnamed: "הסתרת התקנים לא מוכרים",
+    hideHelp: "מציג רק התקני Grandstream ופורטים שנתת להם שם.",
   },
 };
 
@@ -162,16 +215,16 @@ const textLanguage = (language) => {
   return base in TEXTS ? base : "en";
 };
 
-const translate = (language, key, values = {}) =>
+export const translate = (language, key, values = {}) =>
   TEXTS[textLanguage(language)][key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
 
 // For the card picker and the editor, which do not tell the language.
-const pageText = (key) => translate(document.documentElement.lang, key);
+export const pageText = (key) => translate(document.documentElement.lang, key);
 
 const formatUnit = (language, value, unit, options) =>
   new Intl.NumberFormat(language, { style: "unit", unit, ...options }).format(value);
 
-const formatRate = (language, bits) => {
+export const formatRate = (language, bits) => {
   if (bits == null) return "–";
   const [unit, size] =
     bits >= 1e9 ? ["gigabit", 1e9] : bits >= 1e6 ? ["megabit", 1e6] : ["kilobit", 1e3];
@@ -181,10 +234,10 @@ const formatRate = (language, bits) => {
   return formatUnit(units, value, `${unit}-per-second`, { maximumFractionDigits: value < 10 ? 1 : 0 });
 };
 
-const formatSpeed = (language, megabits) => formatRate(language, megabits * 1e6);
+export const formatSpeed = (language, megabits) => formatRate(language, megabits * 1e6);
 
-const formatUptime = (language, started) => {
-  const minutes = Math.max(1, Math.floor((Date.now() - new Date(started)) / 60000));
+export const formatDuration = (language, seconds) => {
+  const minutes = Math.max(1, Math.floor(seconds / 60));
   const parts = [
     [Math.floor(minutes / 1440), "day"],
     [Math.floor(minutes / 60) % 24, "hour"],
@@ -209,18 +262,18 @@ const fill = (element, attributes, children) => {
   return element;
 };
 
-const html = (tag, attributes = {}, ...children) => fill(document.createElement(tag), attributes, children);
+export const html = (tag, attributes = {}, ...children) => fill(document.createElement(tag), attributes, children);
 
-const svg = (tag, attributes = {}, ...children) =>
+export const svg = (tag, attributes = {}, ...children) =>
   fill(document.createElementNS("http://www.w3.org/2000/svg", tag), attributes, children);
 
-const icon = (path, name) =>
+export const icon = (path, name) =>
   svg("svg", { viewBox: "0 0 24 24", class: name, "aria-hidden": "true" }, svg("path", { d: path }));
 
-const GLOBE =
+export const GLOBE =
   "M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2ZM12 4C13 5 14 7.200 14.300 10H9.700C10 7.200 11 5 12 4ZM8.900 4.600C8.300 6.100 7.900 8 7.700 10H4.300A8 8 0 0 1 8.900 4.600ZM15.100 4.600A8 8 0 0 1 19.700 10H16.300C16.100 8 15.700 6.100 15.100 4.600ZM4.300 14H7.700C7.900 16 8.300 17.900 8.900 19.400A8 8 0 0 1 4.300 14ZM9.700 14H14.300C14 16.800 13 19 12 20C11 19 10 16.800 9.700 14ZM16.300 14H19.700A8 8 0 0 1 15.100 19.400C15.700 17.900 16.100 16 16.300 14Z";
-const DOWN = "M11 4H13V16L18.500 10.500L19.900 11.900L12 19.800L4.100 11.900L5.500 10.500L11 16Z";
-const UP = "M13 20H11V8L5.500 13.500L4.100 12.100L12 4.200L19.900 12.100L18.500 13.500L13 8Z";
+export const DOWN = "M11 4H13V16L18.500 10.500L19.900 11.900L12 19.800L4.100 11.900L5.500 10.500L11 16Z";
+export const UP = "M13 20H11V8L5.500 13.500L4.100 12.100L12 4.200L19.900 12.100L18.500 13.500L13 8Z";
 const LOCK = "M7 10V7A5 5 0 0 1 17 7V10H18.500V21H5.500V10ZM9 10H15V7A3 3 0 0 0 9 7Z";
 const PLUG = "M8 2H10V7H14V2H16V7H18V13L14.500 16.500V21H9.500V16.500L6 13V7H8Z";
 const WARNING = "M12 3L22 20H2ZM11 9V14H13V9ZM11 16V18H13V16Z";
@@ -261,6 +314,13 @@ const drawAccessPoint = (online) =>
     svg("ellipse", { cx: 62, cy: 24, rx: 54, ry: 21, class: "disc" }),
     svg("ellipse", { cx: 62, cy: 23, rx: 23, ry: 8.5, class: `ring ${online ? "on" : ""}` }),
   );
+
+/** Draw a device with its lights as they are now. */
+export const drawDevice = (kind, online, ports, isLive) =>
+  kind === "access-point" ? drawAccessPoint(online) : drawBox(ports, (port) => online && isLive(port));
+
+/** Put a dot between the items that are known. Each keeps its own direction of writing. */
+export const separate = (items) => items.filter(Boolean).flatMap((item, i) => [i ? " · " : null, html("bdi", {}, item)]);
 
 const STYLES = `
   :host { display: block; }
@@ -403,8 +463,8 @@ const STYLES = `
 
 // --- Data ------------------------------------------------------------------------------------
 
-/** Keep receiving the state of a device, also after Home Assistant restarts. Returns a function that stops it. */
-const followDevice = (connection, deviceId, onState, onError) => {
+/** Keep receiving what a command sends, also after Home Assistant restarts. Returns a function that stops it. */
+const follow = (connection, message, onState, onError) => {
   let attempt = 0;
   let timer;
   let unsubscribe;
@@ -416,7 +476,7 @@ const followDevice = (connection, deviceId, onState, onError) => {
     try {
       const stop = await connection.subscribeMessage(
         (state) => current === attempt && onState(state),
-        { type: "grandstream/subscribe_device", device_id: deviceId },
+        message,
         { resubscribe: false },
       );
       if (current === attempt) unsubscribe = stop;
@@ -439,12 +499,12 @@ const followDevice = (connection, deviceId, onState, onError) => {
 };
 const naturally = new Intl.Collator("en", { numeric: true }).compare;
 
-const inOrder = (ports) =>
+export const inOrder = (ports) =>
   [...ports].sort((a, b) =>
     a.number != null && b.number != null ? a.number - b.number : naturally(a.key, b.key),
   );
 
-const shortName = (port) => String(port.number ?? port.key.match(/\d+$/)?.[0] ?? port.key);
+export const shortName = (port) => String(port.number ?? port.key.match(/\d+$/)?.[0] ?? port.key);
 
 /** Return how long a light takes to blink once, in seconds: the more traffic, the faster. Without traffic, null. */
 const paceOf = (port) => {
@@ -459,7 +519,165 @@ const asWebAddress = (address) => (/^https?:\/\//i.test(address ?? "") ? address
 
 // --- Cards -----------------------------------------------------------------------------------
 
-class GrandstreamCard extends HTMLElement {
+/**
+ * What all cards share: live data, language, and drawing without losing a click or the keyboard focus.
+ * A card adds _command(), the subscription for its data, _isChanged(before, hass) and _draw().
+ */
+export class LiveCard extends HTMLElement {
+  constructor(styles = "") {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._content = html("div", { class: "content", onpointerdown: () => this._waitForRelease() });
+    this._card = html("ha-card", {}, this._content);
+    const style = document.createElement("style");
+    style.textContent = STYLES + styles;
+    this.shadowRoot.append(style, this._card);
+  }
+
+  set hass(hass) {
+    const before = this._hass;
+    this._hass = hass;
+    this._follow();
+    // This is set at every change of any entity: only draw again if it matters here.
+    if (
+      this._isChanged(before, hass) ||
+      before?.themes?.darkMode !== hass.themes?.darkMode ||
+      before?.locale?.language !== hass.locale?.language ||
+      before?.user?.is_admin !== hass.user?.is_admin
+    ) {
+      this._render();
+    }
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  connectedCallback() {
+    this._follow();
+    this._render();
+  }
+
+  disconnectedCallback() {
+    this._stop?.();
+    this._stop = this._following = undefined;
+    clearTimeout(this._holding);
+  }
+
+  _follow() {
+    const connection = this._hass?.connection;
+    if (!this.isConnected || !connection || !this._config) return;
+    const command = this._command();
+    const subject = JSON.stringify(command);
+    if (this._following?.connection === connection && this._following.subject === subject) return;
+    this._stop?.();
+    this._stop = undefined;
+    if (this._following && this._following.subject !== subject) this._state = this._open = undefined;
+    this._error = undefined;
+    this._following = { connection, subject };
+    if (!command) return;
+    this._stop = follow(
+      connection,
+      command,
+      (state) => {
+        this._state = state;
+        this._error = undefined;
+        this._render();
+      },
+      (error) => {
+        this._error = error;
+        this._render();
+      },
+    );
+  }
+
+  get _language() {
+    return this._hass?.locale?.language ?? "en";
+  }
+
+  _text(key, values) {
+    return translate(this._language, key, values);
+  }
+
+  /** Do not draw while something is pressed: a new button in its place would never get the click. */
+  _waitForRelease() {
+    if (this._pressed) return;
+    this._pressed = true;
+    const release = () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      // The click comes after the release.
+      setTimeout(() => {
+        this._pressed = false;
+        if (!this._late) return;
+        this._late = false;
+        this._render();
+      }, 50);
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+  }
+
+  /** Draw everything again, and keep the keyboard focus where it was. */
+  _render() {
+    if (!this._config || !this._hass || !this.isConnected) return;
+    if (this._pressed || this._choosing) {
+      this._late = true;
+      return;
+    }
+    const focused = this._focusNext ?? this.shadowRoot.activeElement?.dataset.focus;
+    this._focusNext = undefined;
+    this._card.classList.toggle("dark", Boolean(this._hass.themes?.darkMode));
+    this._content.replaceChildren(...this._draw().filter(Boolean));
+    if (focused) {
+      [...this._content.querySelectorAll("[data-focus]")].find((e) => e.dataset.focus === focused)?.focus();
+    }
+  }
+
+  /** How long the device has been running, and its address. */
+  _drawFacts({ started, host }) {
+    const uptime = started && formatDuration(this._language, (Date.now() - new Date(started)) / 1000);
+    return html("div", { class: "status" }, separate([uptime && this._text("up", { time: uptime }), host]));
+  }
+
+  _drawRate(path, label, bits, named = false) {
+    return html(
+      "div",
+      { class: "stat", title: this._text(label) },
+      icon(path),
+      named && html("span", {}, this._text(label)),
+      html("bdi", {}, formatRate(this._language, bits)),
+    );
+  }
+
+  /** Draw a box with answers below its content: [text, function, is it dangerous]. Escape closes it. */
+  _drawBox(content, close, answers) {
+    return html(
+      "div",
+      { class: "box", role: "group", onkeydown: (event) => event.key === "Escape" && close() },
+      content,
+      html(
+        "div",
+        { class: "answers" },
+        answers.map(([key, act, danger]) =>
+          html(
+            "button",
+            { type: "button", class: `answer ${danger ? "danger" : ""}`, "data-focus": key, onclick: act },
+            this._text(key),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Open the page of a device in the settings. */
+  _openDevice(id) {
+    history.pushState(null, "", `/config/devices/device/${id}`);
+    fire(window, "location-changed", { replace: false });
+  }
+}
+
+class GrandstreamCard extends LiveCard {
   static getConfigForm() {
     const ports = { select: { multiple: true, custom_value: true, options: [] } };
     const helpers = {
@@ -505,16 +723,6 @@ class GrandstreamCard extends HTMLElement {
     };
   }
 
-  constructor() {
-    super();
-    this.attachShadow({ mode: "open" });
-    this._content = html("div", { class: "content", onpointerdown: () => this._waitForRelease() });
-    this._card = html("ha-card", {}, this._content);
-    const style = document.createElement("style");
-    style.textContent = STYLES;
-    this.shadowRoot.append(style, this._card);
-  }
-
   setConfig(config) {
     if (config.device_id != null && typeof config.device_id !== "string") {
       throw new Error("device_id must be the ID of a device");
@@ -527,39 +735,20 @@ class GrandstreamCard extends HTMLElement {
     this._render();
   }
 
-  set hass(hass) {
-    const before = this._hass;
-    this._hass = hass;
-    this._follow();
-    // This is set at every change of any entity: only draw again if it matters here.
+  _command() {
+    const id = this._config?.device_id;
+    return id ? { type: "grandstream/subscribe_device", device_id: id } : null;
+  }
+
+  _isChanged(before, hass) {
     const { device_id: id, power_switch: outlet, power_sensor: meter } = this._config ?? {};
     const areaOf = (from) => from?.areas?.[from.devices?.[id]?.area_id];
-    if (
+    return (
       before?.devices?.[id] !== hass.devices?.[id] ||
       areaOf(before) !== areaOf(hass) ||
       before?.states?.[outlet] !== hass.states?.[outlet] ||
-      before?.states?.[meter] !== hass.states?.[meter] ||
-      before?.themes?.darkMode !== hass.themes?.darkMode ||
-      before?.locale?.language !== hass.locale?.language ||
-      before?.user?.is_admin !== hass.user?.is_admin
-    ) {
-      this._render();
-    }
-  }
-
-  get hass() {
-    return this._hass;
-  }
-
-  connectedCallback() {
-    this._follow();
-    this._render();
-  }
-
-  disconnectedCallback() {
-    this._stop?.();
-    this._stop = this._following = undefined;
-    clearTimeout(this._holding);
+      before?.states?.[meter] !== hass.states?.[meter]
+    );
   }
 
   getCardSize() {
@@ -568,75 +757,6 @@ class GrandstreamCard extends HTMLElement {
 
   getGridOptions() {
     return { columns: 12, min_columns: 6 };
-  }
-
-  _follow() {
-    const connection = this._hass?.connection;
-    const deviceId = this._config?.device_id;
-    if (!this.isConnected || !connection) return;
-    if (this._following?.connection === connection && this._following.deviceId === deviceId) return;
-    this._stop?.();
-    this._stop = undefined;
-    if (this._following && this._following.deviceId !== deviceId) this._state = this._open = undefined;
-    this._error = undefined;
-    this._following = { connection, deviceId };
-    if (!deviceId) return;
-    this._stop = followDevice(
-      connection,
-      deviceId,
-      (state) => {
-        this._state = state;
-        this._error = undefined;
-        this._render();
-      },
-      (error) => {
-        this._error = error;
-        this._render();
-      },
-    );
-  }
-
-  get _language() {
-    return this._hass?.locale?.language ?? "en";
-  }
-
-  _text(key, values) {
-    return translate(this._language, key, values);
-  }
-
-  /** Do not draw while something is pressed: a new button in its place would never get the click. */
-  _waitForRelease() {
-    if (this._pressed) return;
-    this._pressed = true;
-    const release = () => {
-      window.removeEventListener("pointerup", release);
-      window.removeEventListener("pointercancel", release);
-      // The click comes after the release.
-      setTimeout(() => {
-        this._pressed = false;
-        if (!this._late) return;
-        this._late = false;
-        this._render();
-      }, 50);
-    };
-    window.addEventListener("pointerup", release);
-    window.addEventListener("pointercancel", release);
-  }
-
-  /** Draw everything again, and keep the keyboard focus where it was. */
-  _render() {
-    if (!this._config || !this._hass || !this.isConnected) return;
-    if (this._pressed) {
-      this._late = true;
-      return;
-    }
-    const focused = this._focusNext ?? this.shadowRoot.activeElement?.dataset.focus;
-    this._focusNext = undefined;
-    this._card.classList.toggle("dark", Boolean(this._hass.themes?.darkMode));
-    this._content.replaceChildren(...this._draw().filter(Boolean));
-    if (focused) {
-      [...this._content.querySelectorAll("[data-focus]")].find((e) => e.dataset.focus === focused)?.focus();
-    }
   }
 
   _draw() {
@@ -706,17 +826,11 @@ class GrandstreamCard extends HTMLElement {
     else if (kind !== "access-point" && ports.length) {
       headline = this._text("connectedPorts", { count: ports.filter((port) => port.live).length, total: ports.length });
     }
-    const facts = online
-      ? [
-          this._state.started && this._text("up", { time: formatUptime(this._language, this._state.started) }),
-          this._state.host,
-        ]
-      : [this._state && outlet?.state !== "off" && this._text("silent")];
+    const silent = this._state && outlet?.state !== "off" && this._text("silent");
     const image = this._config.image;
-    const separate = (items) => items.filter(Boolean).flatMap((item, i) => [i ? " · " : null, html("bdi", {}, item)]);
-    let picture = drawBox(ports, (port) => online && port.live);
-    if (image) picture = html("img", { class: "picture", src: image, alt: "" });
-    else if (kind === "access-point") picture = drawAccessPoint(online);
+    const picture = image
+      ? html("img", { class: "picture", src: image, alt: "" })
+      : drawDevice(kind, online, ports, (port) => port.live);
     const problems = bad.flatMap((port, i) => [
       i ? ", " : null,
       html("bdi", {}, port.name),
@@ -726,14 +840,11 @@ class GrandstreamCard extends HTMLElement {
       html("div", { class: "top-row" }, picture, this._drawStats(online, ports)),
       html("div", { class: "where" }, separate([`Grandstream ${device.model ?? ""}`.trim(), place])),
       html("div", { class: `headline ${tone}` }, headline),
-      html("div", { class: "status" }, separate(facts)),
+      online ? this._drawFacts(this._state) : html("div", { class: "status" }, silent),
       bad.length > 0 && html("div", { class: "warning" }, icon(WARNING), html("span", {}, problems)),
     ];
     if (!this._hass.user?.is_admin) return html("div", { class: "header" }, parts);
-    const open = () => {
-      history.pushState(null, "", `/config/devices/device/${device.id}`);
-      fire(window, "location-changed", { replace: false });
-    };
+    const open = () => this._openDevice(device.id);
     return html("button", { class: "header", type: "button", "data-focus": "header", onclick: open }, parts);
   }
 
@@ -756,16 +867,6 @@ class GrandstreamCard extends HTMLElement {
       html("div", { class: "stat-label" }, this._text("internet")),
       this._drawRate(DOWN, "download", internet.rx),
       this._drawRate(UP, "upload", internet.tx),
-    );
-  }
-
-  _drawRate(path, label, bits, named = false) {
-    return html(
-      "div",
-      { class: "stat", title: this._text(label) },
-      icon(path),
-      named && html("span", {}, this._text(label)),
-      html("bdi", {}, formatRate(this._language, bits)),
     );
   }
 
@@ -953,25 +1054,6 @@ class GrandstreamCard extends HTMLElement {
         ["cancel", close],
         [port.off ? "turnOn" : "turnOff", () => this._setEnabled(port, port.off), !port.off],
       ],
-    );
-  }
-
-  _drawBox(content, close, answers) {
-    return html(
-      "div",
-      { class: "box", role: "group", onkeydown: (event) => event.key === "Escape" && close() },
-      content,
-      html(
-        "div",
-        { class: "answers" },
-        answers.map(([key, act, danger]) =>
-          html(
-            "button",
-            { type: "button", class: `answer ${danger ? "danger" : ""}`, "data-focus": key, onclick: act },
-            this._text(key),
-          ),
-        ),
-      ),
     );
   }
 
