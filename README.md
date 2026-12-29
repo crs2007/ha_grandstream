@@ -104,7 +104,7 @@ If several ports of one device are to be turned off at the same moment, for exam
 
 On a router, the port that carries the internet connection is not offered, and the integration refuses to turn it off. This works only if the router names the port in its default route. Switches and access points don't name the port that leads to the router, and PPPoE and two internet connections are untested, so check the list yourself.
 
-This was tried on one port of a GWN7003 and one of a GWN7711P, both without a cable. No access point has been tested.
+This was tried on two ports of a GWN7003 and one of a GWN7711P, all without a cable. The refusal of several ports at once was tried with two ports of the GWN7003. No access point has been tested.
 
 ## Dashboard cards
 

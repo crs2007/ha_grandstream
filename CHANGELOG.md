@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are `YEAR.MONTH.PATCH`, and `b1`, `b2` … mark betas.
 
-## [2027.1.0b1] - 2026-12-28
+## [2027.1.0b1] - 2026-12-29
 
 First beta. Built from the recorded data of a GWN7003, a GWN7711P and a GWN7670, and set up with all three in a test installation. Several checks on the devices are still open: see the [results](docs/devices.md#results).
 
@@ -10,8 +10,8 @@ First beta. Built from the recorded data of a GWN7003, a GWN7711P and a GWN7670,
 
 - Setup in the user interface, with a community (SNMP v2c, then v1) or with a user and keys (v3), with sign-in repair and address change.
 - Online and uptime, and link, speed and throughput per network port. Virtual interfaces get no entities. Ports are named after the number on the device where it is known, and have an icon for their socket, RJ45 or SFP.
-- Switches that turn ports on and off, for ports chosen in the options. None is chosen by default, and the port with the internet connection of a router is not turned off. Needs SNMP write access; devices with a separate write community, such as the GWN7711P, can be given both. Tried only on one port of a GWN7003 and one of a GWN7711P, both without a cable.
-- Several ports of one device are not turned off at the same moment, for example by a command for all switches: none of them goes off, and Home Assistant shows an error. One after another works. Tested with simulated devices only.
+- Switches that turn ports on and off, for ports chosen in the options. None is chosen by default, and the port with the internet connection of a router is not turned off. Needs SNMP write access; devices with a separate write community, such as the GWN7711P, can be given both. Tried only on two ports of a GWN7003 and one of a GWN7711P, all without a cable.
+- Several ports of one device are not turned off at the same moment, for example by a command for all switches: none of them goes off, and Home Assistant shows an error. One after another works. Tested with two ports of a GWN7003, otherwise with simulated devices only.
 - Dashboard cards for routers, switches and access points. They show the ports with their lights, speed and traffic, warn about important ports, turn chosen ports on and off, and can switch the outlet that powers the device. The integration loads them itself, so no dashboard resource is needed. Tested with recorded and simulated devices only.
 - Icons for routers, switches and access points on the page of the integration, and icons colored by state on the device page. Tested with simulated devices only.
 - Diagnostics without private data.
