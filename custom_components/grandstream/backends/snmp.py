@@ -322,6 +322,7 @@ class SnmpBackend(GwnBackend):
         """Use the given reader."""
         self._reader = reader
         self._interfaces: dict[str, tuple[str, str]] = {}  # key of a port: its number and name
+        self._is_access_point: bool | None = None  # not asked yet
 
     async def async_probe(self) -> DeviceIdentity:
         """Identify the device."""
@@ -420,6 +421,12 @@ class SnmpBackend(GwnBackend):
         routes = await self._reader.walk(oids.CIDR_DEFAULT_ROUTE_IF_INDEX)
         numbers = {str(number) for number in routes.values()}
         return {key for key, (index, _) in self._interfaces.items() if index in numbers}
+
+    async def async_get_wifi_clients(self) -> int | None:
+        """Count the clients of an access point."""
+        if self._is_access_point is None:
+            self._is_access_point = await self._reader.scalar(oids.GS_AP_MAC) is not None
+        return len(await self._reader.walk(oids.GS_AP_CLIENTS)) if self._is_access_point else None
 
     async def async_set_port_enabled(self, key: str, enabled: bool) -> None:
         """Turn a port on or off."""

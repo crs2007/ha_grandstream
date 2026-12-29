@@ -85,6 +85,8 @@ class GrandstreamData:
     ports: dict[str, PortStatus]
     rates: dict[str, PortRates]
     uplinks: frozenset[str]  # ports with the internet connection, if the device tells
+    wifi_clients: int | None  # None if the device is no access point
+    measured: float  # monotonic time of the counters
 
 
 def counter_rate(previous: int | None, current: int | None, bits: int, seconds: float) -> float | None:
@@ -120,6 +122,7 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
         self._previous: tuple[float, DeviceStatus] | None = None
         self._uplinks: frozenset[str] = frozenset()
         self._firmware_outdated = False  # read it again: the device restarted, perhaps for an update
+        self._wifi_clients: int | None = None
         self._off_requests: dict[str, float] = {}  # when each port was last asked to turn off
         self._change_lock = asyncio.Lock()
 
@@ -150,7 +153,12 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
         if status.uptime_seconds is not None:
             started = dt_util.utcnow() - timedelta(seconds=status.uptime_seconds)
         return GrandstreamData(
-            started=started, ports=status.ports, rates=rates, uplinks=await self._async_get_uplinks()
+            started=started,
+            ports=status.ports,
+            rates=rates,
+            uplinks=await self._async_get_uplinks(),
+            wifi_clients=await self._async_get_wifi_clients(),
+            measured=now,
         )
 
     async def _async_reread_firmware(self) -> None:
@@ -182,6 +190,14 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
     def _restarted(self, status: DeviceStatus) -> bool:
         """Return True if the device runs for a shorter time than at the last poll."""
         return self._previous is not None and (status.uptime_seconds or 0) < (self._previous[1].uptime_seconds or 0)
+
+    async def _async_get_wifi_clients(self) -> int | None:
+        """Return the number of Wi-Fi clients. Only shown, so a failure does not fail the update."""
+        try:
+            self._wifi_clients = await self._backend.async_get_wifi_clients()
+        except GwnError as err:
+            _LOGGER.debug("Could not count the Wi-Fi clients: %s", err)
+        return self._wifi_clients
 
     def _rates(self, now: float, status: DeviceStatus) -> dict[str, PortRates]:
         if self._previous is None or self._restarted(status):  # after a restart, the counters are new

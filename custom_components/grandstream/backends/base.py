@@ -87,6 +87,10 @@ class GwnBackend(ABC):
         """Return the keys of the ports with the internet connection, as far as the device tells."""
 
     @abstractmethod
+    async def async_get_wifi_clients(self) -> int | None:
+        """Return the number of connected Wi-Fi clients, or None if the device is no access point."""
+
+    @abstractmethod
     async def async_set_port_enabled(self, key: str, enabled: bool) -> None:
         """Turn a port on or off. Raises a GwnError if the device does not confirm the change."""
 
