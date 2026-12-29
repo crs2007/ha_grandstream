@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -14,7 +15,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -43,6 +44,9 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Requests to turn off different ports of a device within this many seconds count as one command.
+OFF_WINDOW = 0.5
 
 type GrandstreamConfigEntry = ConfigEntry[GrandstreamCoordinator]
 
@@ -117,6 +121,8 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
         self._previous: tuple[float, DeviceStatus] | None = None
         self._uplinks: frozenset[str] = frozenset()
         self._wifi_clients: int | None = None
+        self._off_requests: dict[str, float] = {}  # when each port was last asked to turn off
+        self._change_lock = asyncio.Lock()
 
     async def _async_setup(self) -> None:
         """Identify the device once."""
@@ -191,10 +197,31 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
             if port.physical and port.enabled is not None and key not in uplinks
         ]
 
-    async def async_set_port_enabled(self, key: str, enabled: bool) -> None:
-        """Turn a port on or off and show the result."""
+    async def async_turn_port_on(self, key: str) -> None:
+        """Turn a port on. Never refused, and replaces a request to turn it off that still waits."""
+        self._off_requests.pop(key, None)
+        await self._async_set_port_enabled(key, True)
+
+    async def async_turn_port_off(self, key: str) -> None:
+        """Turn a port off, unless other ports of the device are to be turned off at the same moment.
+
+        A group, a label or "all switches" reaches every port at once and could cut off the network.
+        Each request waits for the others, so that the first port is not turned off either.
+        """
+        asked = self.hass.loop.time()
+        self._off_requests[key] = asked
+        await asyncio.sleep(OFF_WINDOW)
+        if any(abs(other - asked) < OFF_WINDOW for port, other in self._off_requests.items() if port != key):
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="several_ports_off")
+        if self._off_requests.get(key) != asked:  # replaced by a newer request for this port
+            return
+        await self._async_set_port_enabled(key, False)
+
+    async def _async_set_port_enabled(self, key: str, enabled: bool) -> None:
+        """Change the setting of a port and show the result."""
         try:
-            await self._backend.async_set_port_enabled(key, enabled)
+            async with self._change_lock:
+                await self._backend.async_set_port_enabled(key, enabled)
         except GwnError as err:
             # Never ask for new credentials here: they still work for reading.
             reason = "port_failed"

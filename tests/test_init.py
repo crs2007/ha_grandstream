@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from http import HTTPStatus
 from unittest.mock import patch
 
@@ -11,9 +12,10 @@ from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 import pytest
@@ -342,6 +344,99 @@ async def test_port_switch(hass: HomeAssistant, router: FakeReader, entry: MockC
     await hass.async_block_till_done()
     assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_port_eth0_enabled") is None
     assert _state(hass, "binary_sensor", "port_eth0_link") == "on"
+
+
+async def _three_switches(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> list[str]:
+    """Set up a router with three controlled ports and return their switches."""
+    for index in (20, 21):
+        for table in (oids.IF_DESCR, oids.IF_NAME):
+            router.values[f"{table}.{index}"] = f"eth{index - 19}".encode()
+        for column in ("1.3.6.1.2.1.2.2.1", "1.3.6.1.2.1.31.1.1.1"):
+            for oid in [oid for oid in router.values if oid.startswith(f"{column}.") and oid.endswith(".2")]:
+                router.values.setdefault(f"{oid.rpartition('.')[0]}.{index}", router.values[oid])
+        router.values[f"1.3.6.1.2.1.2.2.1.6.{index}"] = bytes.fromhex(f"00005e0053{index:02x}")
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"controlled_ports": ["eth0", "eth1", "eth2"]})
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    switches = [e.entity_id for e in er.async_get(hass).entities.values() if e.domain == "switch"]
+    assert [hass.states.get(switch).state for switch in switches] == ["on"] * 3
+    return switches
+
+
+@pytest.mark.parametrize("command", ["all", "list", "toggle", "group", "label"])
+async def test_one_command_does_not_turn_off_many_ports(
+    hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry, command: str
+) -> None:
+    """No port is turned off, not even the first one. Turning them all on is always possible."""
+    switches = await _three_switches(hass, router, entry)
+    await async_setup_component(hass, "homeassistant", {})
+    domain, action, target = "switch", "turn_off", {"entity_id": switches}
+    if command == "all":
+        target = {"entity_id": "all"}
+    elif command == "toggle":
+        domain, action = "homeassistant", "toggle"
+    elif command == "group":
+        await async_setup_component(hass, "group", {"group": {"ports": {"entities": switches}}})
+        await hass.async_block_till_done()
+        domain, target = "homeassistant", {"entity_id": "group.ports"}
+    elif command == "label":
+        label = lr.async_get(hass).async_create("Ports").label_id
+        for switch in switches:
+            er.async_get(hass).async_update_entity(switch, labels={label})
+        target = {"label_id": label}
+    with pytest.raises(ServiceValidationError) as caught:
+        await hass.services.async_call(domain, action, target, blocking=True)
+    assert caught.value.translation_key == "several_ports_off"
+    await hass.async_block_till_done()
+    assert router.writes == []
+    assert [hass.states.get(switch).state for switch in switches] == ["on"] * 3
+
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "all"}, blocking=True)
+    assert sorted(router.writes) == [(f"{oids.IF_ADMIN_STATUS}.{index}", 1) for index in (2, 20, 21)]
+
+
+async def test_ports_turn_off_one_after_another(
+    hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry
+) -> None:
+    """An automation can turn off one port, and also several in a row."""
+    switches = await _three_switches(hass, router, entry)
+    steps = [{"action": "switch.turn_off", "target": {"entity_id": switch}} for switch in switches[:2]]
+    automation = {"triggers": {"trigger": "event", "event_type": "night"}, "actions": steps}
+    assert await async_setup_component(hass, "automation", {"automation": automation})
+    hass.bus.async_fire("night")
+    await hass.async_block_till_done()
+    assert [hass.states.get(switch).state for switch in switches] == ["off", "off", "on"]
+    assert [value for _, value in router.writes] == [2, 2]
+
+
+async def test_separate_calls_at_the_same_moment(
+    hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry
+) -> None:
+    """Some voice assistants send one call per switch. Each also counts for the one after it."""
+    switches = await _three_switches(hass, router, entry)
+
+    async def turn_off(switch: str, delay: float) -> None:
+        await asyncio.sleep(delay)
+        await hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
+
+    calls = [turn_off(switch, number * 0.3) for number, switch in enumerate(switches)]
+    results = await asyncio.gather(*calls, return_exceptions=True)
+    assert [type(result) for result in results] == [ServiceValidationError] * 3
+    assert router.writes == []
+
+
+async def test_turning_on_replaces_a_waiting_turn_off(
+    hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry
+) -> None:
+    """The last request wins: the port must not go off after it was turned on."""
+    switch = (await _three_switches(hass, router, entry))[0]
+    off = hass.async_create_task(hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True))
+    await asyncio.sleep(0.1)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    await off
+    assert [value for _, value in router.writes] == [1]
+    assert hass.states.get(switch).state == "on"
 
 
 @pytest.mark.parametrize("problem", ["port_failed", "port_is_uplink", "port_refused"])
