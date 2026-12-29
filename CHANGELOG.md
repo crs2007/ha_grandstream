@@ -2,6 +2,16 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions are `YEAR.MONTH.PATCH`, and `b1`, `b2` … mark betas.
 
+## [Unreleased]
+
+### Added
+
+- Firmware: shows the installed and the newest version, and Home Assistant lists the update. Off by default, because it loads Grandstream's public firmware page once a day. Turn it on per device in the options. It installs nothing. Tested with simulated devices and the real page.
+
+### Fixed
+
+- The firmware on the device page is read again after the device restarts, so it is right after an update.
+
 ## [2027.1.0b1] - 2026-12-29
 
 First beta. Built from the recorded data of a GWN7003, a GWN7711P and a GWN7670, and set up with all three in a test installation. Several checks on the devices are still open: see the [results](docs/devices.md#results).

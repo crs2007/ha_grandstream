@@ -21,6 +21,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_U
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -39,6 +40,7 @@ from .backends.snmp import AUTH_PROTOCOLS, PRIV_PROTOCOLS, format_mac
 from .const import (
     CONF_AUTH_KEY,
     CONF_AUTH_PROTOCOL,
+    CONF_CHECK_FIRMWARE,
     CONF_COMMUNITY,
     CONF_CONTROLLED_PORTS,
     CONF_PRIV_KEY,
@@ -239,7 +241,7 @@ class GrandstreamConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class GrandstreamOptionsFlow(OptionsFlowWithReload):
-    """Change how often a device is read, and which ports can be turned off."""
+    """Change how often a device is read, whether to look for new firmware, and which ports can be turned off."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show the options."""
@@ -247,6 +249,7 @@ class GrandstreamOptionsFlow(OptionsFlowWithReload):
             return self.async_create_entry(
                 data={
                     CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                    CONF_CHECK_FIRMWARE: user_input[CONF_CHECK_FIRMWARE],
                     CONF_CONTROLLED_PORTS: user_input.get(CONF_CONTROLLED_PORTS, []),
                 }
             )
@@ -258,7 +261,8 @@ class GrandstreamOptionsFlow(OptionsFlowWithReload):
                     unit_of_measurement=UnitOfTime.SECONDS,
                     mode=NumberSelectorMode.BOX,
                 )
-            )
+            ),
+            vol.Required(CONF_CHECK_FIRMWARE, default=False): BooleanSelector(),
         }
         if ports := await self._async_port_options():
             fields[vol.Optional(CONF_CONTROLLED_PORTS)] = SelectSelector(

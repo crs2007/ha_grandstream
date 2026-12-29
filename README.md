@@ -63,9 +63,10 @@ To be offered later betas, enable the **Pre-release** switch of the repository, 
 
 Add each router, switch and access point separately. If its address changes later, Home Assistant can follow it when it sees the device's DHCP request.
 
-Two settings are in the options of the device entry:
+Three settings are in the options of the device entry:
 
 - **Update interval:** 15 to 600 seconds, 30 by default.
+- **Check for new firmware:** off by default. See [Firmware](#firmware).
 - **Ports to control:** none by default. See [Turn ports on and off](#turn-ports-on-and-off).
 
 ## Entities
@@ -76,6 +77,7 @@ Two settings are in the options of the device entry:
 | Uptime | Enabled | Start time of the device |
 | Link, per network port | Enabled | Named after the port, such as `Port 4` |
 | Link speed, received, sent, per network port | Disabled | Enable the ones you need on the device page |
+| Firmware | Only if you turn on the check | Installed and newest version |
 | Switch, per chosen port | Only for ports you choose | Turns the port on and off |
 
 Virtual interfaces, such as bridges and tunnels, get no entities. If a device does not tell which socket a port is, the entity has the name of the interface, such as `ETH 0`. You can rename the entities.
@@ -97,6 +99,15 @@ On the page of the integration, routers, switches and access points have their o
 Home Assistant has no setting for these colors and device icons, so the integration loads a small script into the user interface. Reload the page in your browser after installing or updating. If a new Home Assistant version changes these pages, the standard look returns and nothing else is affected.
 
 Received and sent need two readings, so they are unknown for the first interval after a start.
+
+## Firmware
+
+The device page always shows the installed version. To be told about newer ones, open the options of the device entry and turn on **Check for new firmware**. The device then gets a **Firmware** entity, and Home Assistant lists a waiting update under **Settings**, with a link to the release notes.
+
+- Devices don't report whether there is an update, so the integration loads [Grandstream's firmware page](https://www.grandstream.com/support/firmware) once a day, and once for all devices. Nothing about your devices is sent.
+- Beta versions are not offered.
+- The integration doesn't install anything. Use the web page of the device, and read the release notes first.
+- The entity is unknown if the page can't be loaded or doesn't list the model.
 
 ## Turn ports on and off
 
@@ -182,7 +193,7 @@ See [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Privacy
 
-- The integration talks only to the address you enter.
+- The integration talks only to the address you enter. If you turn on **Check for new firmware**, it also loads a public page from `www.grandstream.com`, without sending anything about your devices.
 - Diagnostics leave out the address, community, user, keys, MAC, device name and serial number.
 - SNMP v1 and v2c are unencrypted. Use v3 where the device offers it, and never open SNMP to the internet.
 

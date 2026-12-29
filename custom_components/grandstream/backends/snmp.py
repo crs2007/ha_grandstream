@@ -340,9 +340,13 @@ class SnmpBackend(GwnBackend):
             mac=mac,
             name=await self._first_text(oids.GS_NAME, oids.GS_AP_NAME, oids.SYS_NAME),
             model=await self._first_text(oids.GS_MODEL, oids.GS_AP_MODEL),
-            firmware=await self._first_text(oids.GS_FIRMWARE, oids.GS_AP_FIRMWARE),
+            firmware=await self.async_get_firmware(),
             serial=await self._first_text(oids.GS_SERIAL),
         )
+
+    async def async_get_firmware(self) -> str | None:
+        """Read the installed firmware."""
+        return await self._first_text(oids.GS_FIRMWARE, oids.GS_AP_FIRMWARE)
 
     async def _first_text(self, *candidates: str) -> str | None:
         for oid in candidates:

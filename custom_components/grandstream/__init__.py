@@ -16,12 +16,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import CONF_CONTROLLED_PORTS, DOMAIN, FRONTEND_MODULES, FRONTEND_URL
+from .const import CONF_CHECK_FIRMWARE, CONF_CONTROLLED_PORTS, DOMAIN, FRONTEND_MODULES, FRONTEND_URL
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, async_create_backend
 from .websocket import async_subscribe_device
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH, Platform.UPDATE]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -53,16 +53,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) 
 
 @callback
 def _async_remove_unwanted_entities(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> None:
-    """Remove switches that are no longer chosen, and entities that early versions made for virtual interfaces."""
+    """Remove what is no longer chosen in the options, and what early versions made for virtual interfaces."""
     coordinator = entry.runtime_data
     virtual = {
         f"{coordinator.identity.mac}_port_{port.key}" for port in coordinator.data.ports.values() if not port.physical
     }
     chosen = {f"{coordinator.identity.mac}_port_{key}" for key in entry.options.get(CONF_CONTROLLED_PORTS, [])}
+    check_firmware = entry.options.get(CONF_CHECK_FIRMWARE, False)
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         port = entity.unique_id.rpartition("_")[0]  # the last part is the kind of value
-        if port in virtual or (entity.domain == Platform.SWITCH and port not in chosen):
+        if (
+            port in virtual
+            or (entity.domain == Platform.SWITCH and port not in chosen)
+            or (entity.domain == Platform.UPDATE and not check_firmware)
+        ):
             registry.async_remove(entity.entity_id)
 
 

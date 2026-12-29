@@ -231,6 +231,7 @@ async def test_options(hass: HomeAssistant, router: FakeReader, entry: MockConfi
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.runtime_data.update_interval.total_seconds() == 60
+    assert entry.options["check_firmware"] is False  # nothing is loaded from the internet unless chosen
 
 
 def _offered(result: Any) -> list[dict[str, str]] | None:
@@ -260,7 +261,7 @@ async def test_options_ports(hass: HomeAssistant, router: FakeReader, entry: Moc
         result["flow_id"], {"scan_interval": 60, "controlled_ports": ["eth0"]}
     )
     await hass.async_block_till_done()
-    assert entry.options == {"scan_interval": 60, "controlled_ports": ["eth0"]}
+    assert entry.options == {"scan_interval": 60, "check_firmware": False, "controlled_ports": ["eth0"]}
     assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_port_eth0_enabled")
 
 

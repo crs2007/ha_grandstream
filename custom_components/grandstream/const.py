@@ -7,11 +7,13 @@ from typing import Final
 
 DOMAIN: Final = "grandstream"
 MANUFACTURER: Final = "Grandstream"
+FIRMWARE_URL: Final = "https://www.grandstream.com/support/firmware"
 FRONTEND_URL: Final = "/grandstream"
 FRONTEND_MODULES: Final = ("device-icons.js", "cards.js")
 
 CONF_AUTH_KEY: Final = "auth_key"
 CONF_AUTH_PROTOCOL: Final = "auth_protocol"
+CONF_CHECK_FIRMWARE: Final = "check_firmware"
 CONF_COMMUNITY: Final = "community"
 CONF_CONTROLLED_PORTS: Final = "controlled_ports"
 CONF_PRIV_KEY: Final = "priv_key"

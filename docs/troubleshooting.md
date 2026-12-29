@@ -7,6 +7,7 @@
 | "Not recognized as a Grandstream router, switch or access point" | The address belongs to another device, or your model describes itself differently. In the second case, open a device support issue. |
 | "A different device answers at this address" | The address was given to another device. Use **Reconfigure** to enter the new one. |
 | Model or firmware is empty | The device does not offer it in the expected place. A recording helps to fix this. |
+| The firmware entity is unknown | Home Assistant could not load `https://www.grandstream.com/support/firmware`, which is tried again every hour, or the page does not list your model. The log names the first case. |
 | Received and sent are unknown | Normal for one interval after a start, and after the device restarts. |
 | "Not turned off: several ports of this device …" | One command, such as one for all switches or a group, was to turn off several ports. None was turned off. Turn them off one after another. |
 | "The device refused the change" | The SNMP user or community may only read. See [To turn ports on and off](snmp-setup.md#to-turn-ports-on-and-off). |

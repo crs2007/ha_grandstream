@@ -16,6 +16,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -118,6 +119,7 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
         self._backend = backend
         self._previous: tuple[float, DeviceStatus] | None = None
         self._uplinks: frozenset[str] = frozenset()
+        self._firmware_outdated = False  # read it again: the device restarted, perhaps for an update
         self._off_requests: dict[str, float] = {}  # when each port was last asked to turn off
         self._change_lock = asyncio.Lock()
 
@@ -139,13 +141,35 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
 
         now = monotonic()
         rates = self._rates(now, status)
+        if self._restarted(status) and self.identity.firmware:
+            self._firmware_outdated = True
         self._previous = (now, status)
+        if self._firmware_outdated:
+            await self._async_reread_firmware()
         started = None
         if status.uptime_seconds is not None:
             started = dt_util.utcnow() - timedelta(seconds=status.uptime_seconds)
         return GrandstreamData(
             started=started, ports=status.ports, rates=rates, uplinks=await self._async_get_uplinks()
         )
+
+    async def _async_reread_firmware(self) -> None:
+        """Show the firmware after an update. Tried again with the next poll if it can't be read yet."""
+        try:
+            firmware = await self._backend.async_get_firmware()
+        except GwnError as err:
+            _LOGGER.debug("Could not read the firmware: %s", err)
+            return
+        if firmware is None:
+            return
+        self._firmware_outdated = False
+        if firmware != self.identity.firmware:
+            self.identity = replace(self.identity, firmware=firmware)
+            dr.async_get(self.hass).async_get_or_create(
+                config_entry_id=self.config_entry.entry_id,
+                identifiers={(DOMAIN, self.identity.mac)},
+                sw_version=firmware,
+            )
 
     async def _async_get_uplinks(self) -> frozenset[str]:
         """Return the ports with the internet connection. Only shown, so a failure does not fail the update."""
@@ -155,12 +179,14 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
             _LOGGER.debug("Could not read the default route: %s", err)
         return self._uplinks
 
+    def _restarted(self, status: DeviceStatus) -> bool:
+        """Return True if the device runs for a shorter time than at the last poll."""
+        return self._previous is not None and (status.uptime_seconds or 0) < (self._previous[1].uptime_seconds or 0)
+
     def _rates(self, now: float, status: DeviceStatus) -> dict[str, PortRates]:
-        if self._previous is None:
+        if self._previous is None or self._restarted(status):  # after a restart, the counters are new
             return {}
         then, before = self._previous
-        if (status.uptime_seconds or 0) < (before.uptime_seconds or 0):  # restarted: counters are new
-            return {}
         rates = {}
         for key, port in status.ports.items():
             old = before.ports.get(key)

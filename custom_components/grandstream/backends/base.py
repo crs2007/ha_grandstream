@@ -75,6 +75,10 @@ class GwnBackend(ABC):
         """Identify the device. Raises a GwnError if that is not possible."""
 
     @abstractmethod
+    async def async_get_firmware(self) -> str | None:
+        """Read the installed firmware, which changes with an update. Raises a GwnError if there is no answer."""
+
+    @abstractmethod
     async def async_get_status(self) -> DeviceStatus:
         """Read the current state. Raises a GwnError if the device does not answer."""
 
