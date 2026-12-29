@@ -35,14 +35,23 @@ Monitor Grandstream GWN routers, switches and access points, and turn their port
 
 You need Home Assistant 2026.10.4 or newer. The installation was tested on 2026.10.4 and 2026.12.3, with simulated devices.
 
-**With the Marketplace** (Home Assistant 2026.11 or newer) **or HACS** (older versions)
+**With the Marketplace** (Home Assistant 2026.11 or newer)
 
-1. Open the Marketplace or HACS, then the three-dot menu, then **Custom repositories**.
+1. Open **Settings → Marketplace** and select **Add from link** in the upper-right corner. A narrow screen shows only its icon.
+2. Under **GitHub link**, enter `https://github.com/crs2007/ha_grandstream` and select **Add**. The Marketplace asks you to connect GitHub if you haven't yet.
+3. Open **Grandstream Networking**. While only beta versions exist, open the three-dot menu, select **Install another version**, and choose the newest one. The **Install** button on the page would give you the unreleased code.
+4. Restart Home Assistant if it asks for it.
+
+To be offered later betas, choose **Include pre-releases** in the same three-dot menu.
+
+**With HACS** (older versions)
+
+1. Open HACS, then the three-dot menu, then **Custom repositories**.
 2. Add `https://github.com/crs2007/ha_grandstream` with type **Integration**.
-3. Open **Grandstream Networking** and install a version. While only beta versions exist, choose the newest one yourself, because otherwise you get the unreleased code: in the Marketplace, with **Install another version** in the three-dot menu; in HACS, in the download window.
+3. Open **Grandstream Networking** and select **Download**. While only beta versions exist, open **Need a different version?** and choose the newest one, because otherwise you get the unreleased code.
 4. Restart Home Assistant.
 
-To be offered later betas, choose **Include pre-releases** in the three-dot menu of the Marketplace. In HACS, turn on the pre-release switch of the repository, which is disabled at first.
+To be offered later betas, enable the **Pre-release** switch of the repository, which is a disabled entity at first, and turn it on.
 
 **By hand:** copy `custom_components/grandstream` into the `custom_components` folder of your configuration and restart.
 
