@@ -180,6 +180,36 @@ async def test_renamed_port(
     assert port["entity"] is None
 
 
+async def test_rename_is_sent(
+    hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
+) -> None:
+    """Open cards show a new name at once, set like the map does it. Other changes and entities don't matter."""
+    assert await async_setup_component(hass, "config", {})
+    device_id = await _setup(hass, entry)
+    registry = er.async_get(hass)
+    link = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{MAC}_port_eth0_link")
+    assert link
+    foreign = registry.async_get_or_create("sensor", "other", "1").entity_id
+    client = await hass_ws_client(hass)
+    await _subscribe(client, device_id)
+    await _event(client)
+    await _map(client)
+
+    async def rename(name: str | None) -> list[dict[str, Any]]:
+        """Return the port as the device card and the map get it."""
+        await client.send_json_auto_id({"type": "config/entity_registry/update", "entity_id": link, "name": name})
+        events = [await _event(client), await _event(client)]
+        assert (await client.receive_json())["success"]
+        return [event["ports"][0] if "ports" in event else event["devices"][0]["ports"][0] for event in events]
+
+    assert [port["label"] for port in await rename("Printer")] == ["Printer", "Printer"]
+    assert [(port["label"], port["name"]) for port in await rename(None)] == [(None, "ETH 0")] * 2
+
+    registry.async_update_entity(foreign, name="Other")
+    registry.async_update_entity(link, icon="mdi:printer")
+    assert await _latest(client) == {}
+
+
 async def test_unknown_device(
     hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry, hass_ws_client: WebSocketGenerator
 ) -> None:

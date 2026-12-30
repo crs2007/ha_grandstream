@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 - PoE ports: the link of each port has the attribute `poe`, on models whose data sheet or manual tells which ports can supply power.
 - Whether a PoE port supplies power, and how many watts, if the device reports it. The dashboard cards then show it with the yellow light, instead of what is set in the card. The GWN7711P needs firmware 1.0.9.18 or newer for this, according to its release notes. Tested with simulated devices only.
+- Administrators can name a port on the network map: tap it and type what is plugged in. This renames the link entity, so the device cards show the name too.
+
+### Changed
+
+- Open cards show a new name of a port at once, not only after the next update.
+- The network map leaves out ports with nothing connected, also if you gave them a name.
 
 ## [2027.1.0b2] - 2026-12-29
 

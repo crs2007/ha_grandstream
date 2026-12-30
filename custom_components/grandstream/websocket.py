@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import re
 from typing import Any
 
@@ -11,7 +12,7 @@ from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange, ConfigEntryState
 from homeassistant.const import CONF_HOST, Platform
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -22,6 +23,8 @@ from .const import DOMAIN
 from .coordinator import GrandstreamConfigEntry, PortRates
 from .entity import is_poe, is_sfp, port_label
 from .topology import DATA_TOPOLOGY, PortId
+
+_SHOWN = {"name", "entity_id"}  # what the cards show or use of an entity
 
 
 @callback
@@ -184,6 +187,28 @@ def _async_describe_map(hass: HomeAssistant, connection: websocket_api.ActiveCon
     }
 
 
+@callback
+def _async_track_names(
+    hass: HomeAssistant, send: Callable[[], None], entry: GrandstreamConfigEntry | None = None
+) -> CALLBACK_TYPE:
+    """Send at once when the user renames an entity of a device, or of any of our devices."""
+
+    @callback
+    def is_shown(data: er.EventEntityRegistryUpdatedData) -> bool:
+        if data["action"] != "update" or not _SHOWN & data["changes"].keys():
+            return False
+        entity = er.async_get(hass).async_get(data["entity_id"])
+        if entity is None or entity.platform != DOMAIN:
+            return False
+        return entry is None or entity.config_entry_id == entry.entry_id
+
+    @callback
+    def renamed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        send()
+
+    return hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, renamed, event_filter=is_shown)
+
+
 @websocket_api.websocket_command(
     {probatio.Required("type"): "grandstream/subscribe_device", probatio.Required("device_id"): str}
 )
@@ -222,10 +247,12 @@ def async_subscribe_device(
         send()
 
     stop_following = entry.async_on_state_change(follow)
+    stop_tracking = _async_track_names(hass, send, entry)
 
     @callback
     def unsubscribe() -> None:
         stop_following()
+        stop_tracking()
         stop()
 
     connection.subscriptions[msg["id"]] = unsubscribe
@@ -249,11 +276,13 @@ def async_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveCon
 
     stop_listening = hass.data[DATA_TOPOLOGY].async_add_listener(send)
     stop_following = async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed)
+    stop_tracking = _async_track_names(hass, send)
 
     @callback
     def unsubscribe() -> None:
         stop_listening()
         stop_following()
+        stop_tracking()
 
     connection.subscriptions[msg["id"]] = unsubscribe
     connection.send_result(msg["id"])

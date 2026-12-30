@@ -69,7 +69,7 @@ The map follows the same principles, colours, sizes and texts. Both kinds of car
 | 2 | Headline | `6 of 6 online`, orange if one is offline |
 | 3 | Tree | Internet, router, and every device below the one that leads to it |
 | 4 | Unknown | Devices without a known connection, and when the first ones show up. No lines between them |
-| 5 | Details | Only for the line or port that was tapped, with the choice for administrators |
+| 5 | Details | Only for the line or port that was tapped, with the name and the choice for administrators |
 | 6 | Explanation | Colours and lines |
 
 - **Width decides the layout:** a tree if every device at the bottom has a column of 176, else an indented list. A branch gets room by the number of devices at its bottom.
@@ -77,7 +77,7 @@ The map follows the same principles, colours, sizes and texts. Both kinds of car
 - **A line** runs without a gap from device to device, 3 wide, with the port numbers at both ends. A port without a known device is a plug inside its device.
 - **A found connection and one set by hand look the same.** The details say which it is.
 - **A likely connection has a "?"** beside its line, and the explanation says what that means.
-- **While a list of choices is open**, the map is not redrawn, for at most 30 seconds.
+- **While a list of choices is open or a name is typed**, the map is not redrawn, for at most 30 seconds. What was typed stays.
 
 ## Interaction
 

@@ -28,7 +28,7 @@ import { interfaceReady, kindOf } from "./device-icons.js";
 
 const TYPE = "grandstream-map-card";
 const COLUMN = 176; // width that a device needs next to others; with less, the map is an indented list
-const CHOOSING_MS = 30000; // an open list of choices stops the drawing, but not forever
+const CHOOSING_MS = 30000; // an open list of choices, or typing a name, stops the drawing, but not forever
 const LEVELS = ["router", "switch", "access-point"];
 
 const STYLES = `
@@ -106,7 +106,7 @@ const STYLES = `
   .unplaced .heading { font-size: 13px; line-height: 18px; font-weight: 700; }
   .list .unplaced .tree > .branch + .branch, .list > .tree > .branch + .branch { margin-top: 8px; }
   .choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-  .choice select {
+  .choice select, .choice input {
     flex: 1 1 160px; min-width: 0; min-height: 36px; box-sizing: border-box; padding: 0 8px; font: inherit;
     color: var(--text); background: var(--card); border: 1px solid var(--faint); border-radius: 8px;
   }
@@ -400,11 +400,12 @@ class GrandstreamMapCard extends LiveCard {
     return this._text("connectedPorts", { count: ports.filter(isLive).length, total: ports.length });
   }
 
-  /** The lines show the other ports. A port without link is only worth a place if the user gave it a name. */
+  /** The lines show the other ports. A port without link is left out, but a named one stays if its link is unknown. */
   _isPlugShown(device, port, showAll) {
     if (port.internet) return false;
     const link = this._links.get(placeOf(device.id, port.key));
     if (link) return !this._used.has(link.id);
+    if (port.link === false) return false;
     return Boolean(port.label || (port.link && (showAll || !this._config.hide_unnamed)));
   }
 
@@ -464,9 +465,10 @@ class GrandstreamMapCard extends LiveCard {
   // --- Details ---
 
   _show(place) {
+    this._late = false; // it is drawn below
     this._stopChoosing();
     this._open = place;
-    this._choice = this._problem = undefined;
+    this._choice = this._name = this._problem = undefined;
     this._render();
     this._content.querySelector(".box")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
@@ -489,7 +491,9 @@ class GrandstreamMapCard extends LiveCard {
       this._focusNext = place;
       this._show(undefined);
     };
-    const chosen = this._choice != null && this._choice !== this._currentChoice(port, link);
+    const isAdmin = this._hass.user?.is_admin && !port.internet;
+    // The other end of a cable already says what is plugged in. But never take the field away while it is used.
+    const isNamed = isAdmin && port.entity && (!link || this._name != null);
     const isolate = (...items) => items.map((item) => html("bdi", {}, item)).flatMap((item, i) => [i ? " · " : null, item]);
     return this._drawBox(
       [
@@ -507,12 +511,52 @@ class GrandstreamMapCard extends LiveCard {
             this._drawRate(DOWN, port.internet ? "download" : "received", rx, true),
             this._drawRate(UP, port.internet ? "upload" : "sent", tx, true),
           ),
-        this._hass.user?.is_admin && !port.internet && this._drawChoice(device, port, link),
+        isNamed && this._drawName(device, port, close),
+        isAdmin && this._drawChoice(device, port, link),
         this._problem && html("div", { class: "problem", role: "alert" }, this._text("notSaved")),
       ],
       close,
-      chosen ? [["cancel", close], ["save", () => this._save(device, port)]] : [["close", close]],
+      this._answers(device, port, close),
     );
+  }
+
+  _answers(device, port, close) {
+    const edited = this._isRenamed(port) || this._isChosen(device, port);
+    return edited ? [["cancel", close], ["save", () => this._save(device, port)]] : [["close", close]];
+  }
+
+  _isRenamed(port) {
+    return this._name != null && this._name.trim() !== (port.label ?? "");
+  }
+
+  _isChosen(device, port) {
+    const link = this._links.get(placeOf(device.id, port.key));
+    return this._choice != null && this._choice !== this._currentChoice(port, link);
+  }
+
+  /** What is plugged in, in the user's words. This is the name of the link entity, so all cards show it. */
+  _drawName(device, port, close) {
+    const input = html("input", {
+      type: "text",
+      dir: "auto",
+      autocomplete: "off",
+      value: this._name ?? port.label ?? "",
+      placeholder: this._text("nameExample"),
+      "data-focus": "name",
+      onfocus: () => this._startChoosing(),
+      // Wait until the focus has moved on: drawing before that would lose it.
+      onblur: () => setTimeout(() => this.shadowRoot.activeElement?.dataset.focus !== "name" && this._stopChoosing()),
+      oninput: (event) => {
+        this._name = event.target.value;
+        this._startChoosing();
+        // Only the answers: a new field in its place would disturb the keyboard of a phone.
+        this._content.querySelector(".box .answers")?.replaceWith(this._drawAnswers(this._answers(device, port, close)));
+      },
+      onkeydown: (event) => {
+        if (event.key === "Enter" && !event.isComposing && this._isRenamed(port)) this._save(device, port);
+      },
+    });
+    return html("label", { class: "choice" }, this._text("name"), input);
   }
 
   _currentChoice(port, link) {
@@ -574,20 +618,30 @@ class GrandstreamMapCard extends LiveCard {
   }
 
   async _save(device, port) {
-    const [id, ...key] = this._choice.split(" ");
-    const target = key.length ? { device_id: id, port: key.join(" ") } : id;
+    const place = placeOf(device.id, port.key);
+    const name = this._isRenamed(port) ? this._name.trim() : null;
+    const choice = this._isChosen(device, port) ? this._choice : null;
+    const send = (message) => this._hass.connection.sendMessagePromise(message);
+    let problem;
     try {
-      await this._hass.connection.sendMessagePromise({
-        type: "grandstream/set_connection",
-        device_id: device.id,
-        port: port.key,
-        connected_to: target,
-      });
-      this._choice = this._problem = undefined;
-      this._focusNext = "choice";
+      // An empty name brings back the original one.
+      if (name != null) await send({ type: "config/entity_registry/update", entity_id: port.entity, name: name || null });
+      if (choice != null) {
+        const [id, ...key] = choice.split(" ");
+        const target = key.length ? { device_id: id, port: key.join(" ") } : id;
+        await send({ type: "grandstream/set_connection", device_id: device.id, port: port.key, connected_to: target });
+      }
     } catch {
-      this._problem = true;
+      problem = true;
     }
+    if (this._open !== place) return; // another port was opened meanwhile
+    this._problem = problem;
+    if (!problem) {
+      this._choice = this._name = undefined;
+      this._focusNext = choice != null ? "choice" : "close";
+    }
+    this._late = false; // it is drawn below
+    this._stopChoosing();
     this._render();
   }
 }

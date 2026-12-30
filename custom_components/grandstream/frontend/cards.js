@@ -104,6 +104,7 @@ const TEXTS = {
     connectedTo: "Connected to",
     automatic: "Automatic",
     somethingElse: "Something else",
+    nameExample: "For example Printer",
     save: "Save",
     notSaved: "This could not be saved.",
     title: "Title",
@@ -197,6 +198,7 @@ const TEXTS = {
     connectedTo: "מחובר אל",
     automatic: "אוטומטי",
     somethingElse: "משהו אחר",
+    nameExample: "לדוגמה מדפסת",
     save: "שמירה",
     notSaved: "השמירה נכשלה.",
     title: "כותרת",
@@ -628,12 +630,17 @@ export class LiveCard extends HTMLElement {
       this._late = true;
       return;
     }
-    const focused = this._focusNext ?? this.shadowRoot.activeElement?.dataset.focus;
+    const active = this.shadowRoot.activeElement;
+    const focused = this._focusNext ?? active?.dataset.focus;
+    const typed = active?.localName === "input" && focused === active.dataset.focus;
+    const caret = typed && [active.selectionStart, active.selectionEnd];
     this._focusNext = undefined;
     this._card.classList.toggle("dark", Boolean(this._hass.themes?.darkMode));
     this._content.replaceChildren(...this._draw().filter(Boolean));
     if (focused) {
-      [...this._content.querySelectorAll("[data-focus]")].find((e) => e.dataset.focus === focused)?.focus();
+      const next = [...this._content.querySelectorAll("[data-focus]")].find((e) => e.dataset.focus === focused);
+      next?.focus();
+      if (caret) next?.setSelectionRange?.(...caret);
     }
   }
 
@@ -659,15 +666,19 @@ export class LiveCard extends HTMLElement {
       "div",
       { class: "box", role: "group", onkeydown: (event) => event.key === "Escape" && close() },
       content,
-      html(
-        "div",
-        { class: "answers" },
-        answers.map(([key, act, danger]) =>
-          html(
-            "button",
-            { type: "button", class: `answer ${danger ? "danger" : ""}`, "data-focus": key, onclick: act },
-            this._text(key),
-          ),
+      this._drawAnswers(answers),
+    );
+  }
+
+  _drawAnswers(answers) {
+    return html(
+      "div",
+      { class: "answers" },
+      answers.map(([key, act, danger]) =>
+        html(
+          "button",
+          { type: "button", class: `answer ${danger ? "danger" : ""}`, "data-focus": key, onclick: act },
+          this._text(key),
         ),
       ),
     );

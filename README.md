@@ -167,7 +167,7 @@ Every device card shows a picture of the device, how many ports are connected, h
 - **Tap a port** for its speed and traffic. You don't need to enable these entities. For ports you [chose to control](#turn-ports-on-and-off), the card also asks whether to turn the port off or on.
 - **Hold a port** for the details and history in Home Assistant.
 - **Tap the top of the card** for the device page.
-- **To label a port**, such as "Printer", rename its link entity. Up to 12 ports show their label.
+- **To label a port**, such as "Printer", rename its link entity, or [name it on the map](#name-a-port). Up to 12 ports show their label.
 
 All options can be set in the card editor:
 
@@ -218,7 +218,13 @@ The card **Grandstream network map** shows which port leads to which device, sta
 | Faded device | Does not answer |
 | "Connection not known yet" | Devices whose cable was not found so far |
 
-Tap a line or a port for its speed and traffic. Ports have the name you gave their link entity, such as "Printer".
+Tap a line or a port for its speed and traffic. Ports have the name you gave their link entity, such as "Printer". Ports with nothing connected are left out; the device cards show them.
+
+### Name a port
+
+As an administrator, tap a port, type what is plugged in under **Name**, such as "Printer", and save. This renames the link entity of the port, so the device cards show the name too. Its entity ID stays, so automations keep working. An empty name brings the original one back.
+
+Ports that lead to another Grandstream device have no such field, because the map already shows what is there.
 
 ### How connections are found
 
