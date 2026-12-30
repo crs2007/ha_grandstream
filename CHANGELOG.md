@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [2027.1.0b3] - 2026-12-30
+
+Third beta. The changes to the map were tested in a desktop browser with simulated devices, not yet in a real Home Assistant or on a phone.
+
 ### Added
 
 - PoE ports: the link of each port has the attribute `poe`, on models whose data sheet or manual tells which ports can supply power.
