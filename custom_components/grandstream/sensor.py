@@ -14,13 +14,13 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfDataRate
+from homeassistant.const import EntityCategory, UnitOfDataRate, UnitOfPower
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .backends.base import PortStatus
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, PortRates
-from .entity import GrandstreamEntity, GrandstreamPortEntity, async_add_port_entities
+from .entity import GrandstreamEntity, GrandstreamPortEntity, async_add_port_entities, is_poe
 
 PARALLEL_UPDATES = 0
 
@@ -63,6 +63,16 @@ PORT_SENSORS = (
     ),
 )
 
+POE_SENSOR = PortSensorDescription(
+    key="poe_power",
+    translation_key="port_poe_power",
+    device_class=SensorDeviceClass.POWER,
+    native_unit_of_measurement=UnitOfPower.WATT,
+    state_class=SensorStateClass.MEASUREMENT,
+    suggested_display_precision=1,
+    value_fn=lambda port, rates: port.power_watts,
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: GrandstreamConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
@@ -74,6 +84,12 @@ async def async_setup_entry(
         entry,
         async_add_entities,
         lambda port: [PortSensor(coordinator, port, description) for description in PORT_SENSORS],
+    )
+    async_add_port_entities(
+        entry,
+        async_add_entities,
+        lambda port: [PortSensor(coordinator, port, POE_SENSOR)],
+        lambda port: port.power_watts is not None and bool(is_poe(coordinator.identity.model, port)),
     )
 
 

@@ -42,7 +42,7 @@ From top to bottom. A part without content is left out, and the order never chan
 | Part of a port | Rule |
 |---|---|
 | Left light | Green with link. Blinks with traffic: once in `0.3 / √(MB/s)` seconds, between 0.2 and 1.2 |
-| Right light | Yellow with link, if the user marked the port as powering a device. Unlit on other sockets that can. Absent on sockets that can't |
+| Right light | Yellow while the port supplies power, if the device reports it. Else yellow with link, if the user marked the port as powering a device. Unlit on other sockets that can. Absent on sockets that can't |
 | Socket | RJ45 with a latch, SFP flatter. Faded and dashed when turned off |
 | Number | As printed on the device. Bright with link, else grey |
 | Speed | Only below 1 Gbit/s: `100M`, `10M` |
@@ -136,7 +136,7 @@ The colours are fixed instead of taken from the theme, because the lights need a
 
 Most models need nothing: the card takes the kind, ports, numbers and sockets from the integration. Otherwise:
 
-1. **Sockets that can power a device:** add the model to `POE_SOCKETS` if its data sheet says which.
+1. **Sockets that can power a device:** add the model to `_POE_PORTS` in `entity.py` if its data sheet says which.
 2. **A new kind of device:** add a drawing and a line to the table of headlines. Don't change the order of the parts.
 3. **Pictures:** draw them. Don't add photos from Grandstream, which are not ours to distribute.
 

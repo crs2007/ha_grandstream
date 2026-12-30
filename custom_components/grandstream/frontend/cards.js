@@ -16,12 +16,6 @@ const LABELED = 12; // more ports are drawn in two compact rows, without labels
 export const GIGABIT = 1000;
 export const DOCUMENTATION = "https://github.com/crs2007/ha_grandstream#dashboard-cards";
 
-// Sockets that can power a device. No device tells this: list a model only if its data sheet does.
-const POE_SOCKETS = [
-  [/^GWN7711P/, (port) => port.number <= 4],
-  [/^GWN78(0[1236]|13)P/, () => true],
-];
-
 const TEXTS = {
   en: {
     router: "Grandstream router",
@@ -61,6 +55,7 @@ const TEXTS = {
     webPage: "Web page",
     legendLink: "Green: connected, blinking with traffic. The speed is shown below 1 Gbit/s.",
     legendPoe: "Yellow: powers a device over the cable, as set in this card.",
+    legendPoeReported: "Yellow: powers a device over the cable.",
     legendControl: "Tap a port to turn it off or on, hold it for details.",
     legendDetails: "Tap a port for details.",
     legendLocked: "Locked ports cannot be turned off here.",
@@ -153,6 +148,7 @@ const TEXTS = {
     webPage: "דף הניהול",
     legendLink: "ירוק: מחובר, מהבהב כשיש תעבורה. המהירות מוצגת מתחת ל־\u20661 Gbit/s\u2069.",
     legendPoe: "צהוב: מזין התקן בחשמל דרך הכבל, לפי הגדרות הכרטיס.",
+    legendPoeReported: "צהוב: מזין התקן בחשמל דרך הכבל.",
     legendControl: "לחיצה על פורט מכבה או מפעילה אותו, לחיצה ארוכה מציגה פרטים.",
     legendDetails: "לחיצה על פורט מציגה פרטים.",
     legendLocked: "פורטים נעולים אי אפשר לכבות מכאן.",
@@ -235,6 +231,13 @@ export const formatRate = (language, bits) => {
 };
 
 export const formatSpeed = (language, megabits) => formatRate(language, megabits * 1e6);
+
+/** Return "PoE", with the watts if the device tells them. */
+const formatPoe = (language, watts) => {
+  // Browsers know no unit for watts (formatUnit would fail).
+  const power = watts && `${new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(watts)}\u00a0W`;
+  return [translate(language, "poe"), power].filter(Boolean).join(" ");
+};
 
 export const formatDuration = (language, seconds) => {
   const minutes = Math.max(1, Math.floor(seconds / 60));
@@ -776,7 +779,7 @@ class GrandstreamCard extends LiveCard {
       outlet,
       place: this._config.name || this._hass.areas?.[device.area_id]?.name || device.name_by_user || device.name || "",
       online: (this._state?.online ?? false) && outlet?.state !== "off",
-      ports: this._describePorts(device, inOrder(this._state?.ports ?? [])),
+      ports: this._describePorts(inOrder(this._state?.ports ?? [])),
     };
     this._content.classList.toggle("offline", Boolean(this._state) && !view.online);
     return [
@@ -788,10 +791,9 @@ class GrandstreamCard extends LiveCard {
     ];
   }
 
-  /** Add what only this card knows: the role of a port, from its settings and the model of the device. */
-  _describePorts(device, ports) {
+  /** Add what only this card knows: the role of a port, from its settings. */
+  _describePorts(ports) {
     const shorts = ports.map(shortName);
-    const canPower = POE_SOCKETS.find(([model]) => model.test(device.model ?? ""))?.[1] ?? (() => false);
     return ports.map((port, index) => {
       const names = [port.key, port.name];
       // Two sockets can have the same number, such as "GE 1" and "SFP 1": then only the full name tells them apart.
@@ -799,16 +801,21 @@ class GrandstreamCard extends LiveCard {
       const listed = (list) => (list ?? []).some((item) => names.includes(String(item)));
       const off = port.enabled === false;
       const locked = port.internet || listed(this._config.locked_ports);
+      const live = Boolean(port.link) && !off;
+      // What the device tells wins. Without it, a port from the settings counts while it has a link.
+      const poe = listed(this._config.poe_ports);
+      const powers = port.powering ?? poe;
       return {
         ...port,
         short: shorts[index],
         off,
-        live: Boolean(port.link) && !off,
+        live,
         slow: Boolean(port.speed) && port.speed < GIGABIT,
         locked,
         important: port.internet || listed(this._config.important_ports),
-        powers: listed(this._config.poe_ports),
-        canPower: listed(this._config.poe_ports) || (!port.sfp && canPower({ ...port, number: Number(shorts[index]) })),
+        powers,
+        powerLight: powers && (port.powering != null || live),
+        canPower: poe || Boolean(port.poe),
         note: Object.entries(this._config.port_notes ?? {}).find(([name]) => names.includes(name))?.[1],
         // The integration refuses to turn off the internet connection. Turning on is always possible.
         controllable: Boolean(port.switch) && port.enabled != null && (off || !locked),
@@ -938,7 +945,7 @@ class GrandstreamCard extends LiveCard {
       port.name,
       port.internet && this._text("internet"),
       online ? this._describe(port) : this._text("offline"),
-      port.powers && this._text("poe"),
+      port.powers && formatPoe(this._language, online ? port.power : null),
       port.locked && this._text("locked"),
     ];
     const label = facts.filter(Boolean).join(", ");
@@ -982,7 +989,7 @@ class GrandstreamCard extends LiveCard {
           class: `light link ${live ? "on" : ""} ${pace ? "busy" : ""}`,
           style: pace && `--pace: ${pace}s`,
         }),
-        html("span", { class: `light power ${port.canPower ? "" : "absent"} ${live && port.powers ? "on" : ""}` }),
+        html("span", { class: `light power ${port.canPower ? "" : "absent"} ${online && port.powerLight ? "on" : ""}` }),
       ),
       html("span", { class: `socket ${port.sfp ? "sfp" : ""}` }),
       html(
@@ -1021,7 +1028,11 @@ class GrandstreamCard extends LiveCard {
   _drawPortBox({ online, ports }) {
     const port = ports.find((item) => item.key === this._open);
     if (!port || !online) return null;
-    const facts = [port.internet && this._text("internet"), this._describe(port), port.powers && this._text("poe")];
+    const facts = [
+      port.internet && this._text("internet"),
+      this._describe(port),
+      port.powers && formatPoe(this._language, port.power),
+    ];
     const title = port.entity
       ? html(
           "button",
@@ -1034,7 +1045,7 @@ class GrandstreamCard extends LiveCard {
       this._show(undefined);
     };
     const content = [
-      html("div", {}, title, html("div", { class: "state" }, facts.filter(Boolean).join(" · "))),
+      html("div", {}, title, html("div", { class: "state" }, separate(facts))),
       port.live &&
         html(
           "div",
@@ -1061,7 +1072,8 @@ class GrandstreamCard extends LiveCard {
     const lines = [];
     if (this._config.legend !== false && ports.length) {
       lines.push("legendLink");
-      if (ports.some((port) => port.powers)) lines.push("legendPoe");
+      if (ports.some((port) => port.powering != null)) lines.push("legendPoeReported");
+      else if (ports.some((port) => port.powers)) lines.push("legendPoe");
       lines.push(ports.some((port) => port.controllable) ? "legendControl" : "legendDetails");
       if (ports.some((port) => port.locked && port.switch)) lines.push("legendLocked");
     }

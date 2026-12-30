@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import logging
 import re
 from typing import Any, Protocol
 
@@ -48,6 +49,8 @@ from .base import (
     PortStatus,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
 TIMEOUT = 5
 RETRIES = 1
 
@@ -78,6 +81,7 @@ _NO_SUCH_NAME = 2  # SNMP v1: the end of the device's data
 _ACCESS_DENIED = (6, 16)  # noAccess, authorizationError: valid credentials without read rights
 
 _UP, _DOWN = 1, 2  # ifAdminStatus
+_DELIVERING_POWER = 3  # pethPsePortDetectionStatus
 
 _ETHERNET = (6, 117)  # ethernetCsmacd, and gigabitEthernet of older devices
 # Routers and access points say that nearly every interface is Ethernet and has a connector,
@@ -315,6 +319,21 @@ def _number_by_name(ports: dict[str, PortStatus]) -> dict[str, PortStatus]:
     return {key: replace(port, number=numbers.get(key)) for key, port in ports.items()}
 
 
+def _add_power(ports: dict[str, PortStatus], states: dict[int, bool], watts: dict[int, float]) -> dict[str, PortStatus]:
+    """Return ports with what the device tells about power over the cable, by the number of the port."""
+
+    def update(port: PortStatus) -> PortStatus:
+        number = port.number
+        if number is None and (match := _SWITCH_PORT.fullmatch(port.name)):  # a switch with SFP ports next to them
+            number = int(match[1])
+        if number is None or not port.physical:
+            return port
+        power = watts.get(number)
+        return replace(port, powering=states.get(number, None if power is None else power > 0), power_watts=power)
+
+    return {key: update(port) for key, port in ports.items()} if states or watts else ports
+
+
 class SnmpBackend(GwnBackend):
     """Reads routers, switches and access points over SNMP, and turns their ports on and off."""
 
@@ -370,7 +389,28 @@ class SnmpBackend(GwnBackend):
             ticks = _number(await self._reader.scalar(oids.SYS_UPTIME))
         return DeviceStatus(
             uptime_seconds=None if ticks is None else ticks / 100,
-            ports=await self._read_ports(),
+            ports=_add_power(await self._read_ports(), *await self._read_power()),
+        )
+
+    async def _read_power(self) -> tuple[dict[int, bool], dict[int, float]]:
+        """Return which ports supply power and how much, by port number.
+
+        A device without these tables costs one request for each. They are only shown, so a failure
+        does not fail the update, and leaves the state unknown instead of an old one.
+        """
+        try:
+            states = await self._reader.walk(oids.PSE_PORT_STATUS)
+            power = await self._reader.walk(oids.GS_PSE_PORT_POWER)
+        except GwnError as err:
+            _LOGGER.debug("Could not read the power of the ports: %s", err)
+            return {}, {}
+
+        def numbers(table: dict[str, SnmpValue]) -> dict[int, int]:
+            return {int(row.rpartition(".")[2]): value for row, value in table.items() if isinstance(value, int)}
+
+        return (
+            {port: state == _DELIVERING_POWER for port, state in numbers(states).items()},
+            {port: milliwatts / 1000 for port, milliwatts in numbers(power).items()},
         )
 
     async def _read_ports(self) -> dict[str, PortStatus]:

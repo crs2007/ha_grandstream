@@ -21,6 +21,12 @@ from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator
 # Socket numbers, as on the router's own port page.
 _SFP_SOCKETS = {"GWN7003": (10, 11)}
 
+# Ports that can supply power over the cable (PoE), by the start of the model. Only from data sheets and manuals.
+_POE_PORTS = (
+    (re.compile(r"GWN(7711P|7710R)"), range(1, 5)),
+    (re.compile(r"GWN78(0[1236]|13)P"), None),  # every RJ45 port
+)
+
 # These are part of the state, not in icons.json: the user interface reads that file once per page, so an
 # open page would keep the old icons, and it allows only the icons of Home Assistant, which has none for SFP.
 RJ45_ICON = "mdi:ethernet"
@@ -38,6 +44,15 @@ def port_label(port: PortStatus) -> str:
 def is_sfp(model: str | None, port: PortStatus) -> bool:
     """Return True for an SFP socket. No device tells it directly, so a port that is not known to be one is RJ45."""
     return "sfp" in port.name.lower() or port.number in _SFP_SOCKETS.get(model or "", ())
+
+
+def is_poe(model: str | None, port: PortStatus) -> bool | None:
+    """Return whether a port can supply power, None if that is not known for the model."""
+    for pattern, numbers in _POE_PORTS:
+        if pattern.match(model or ""):
+            return port.number in numbers if numbers else not is_sfp(model, port)
+    # Not asked first: Grandstream's table can also list ports that can't supply power.
+    return True if port.powering is not None else None
 
 
 def web_page(entry: GrandstreamConfigEntry) -> str:
@@ -90,14 +105,16 @@ def async_add_port_entities(
     entry: GrandstreamConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
     create: Callable[[PortStatus], Iterable[Entity]],
+    ready: Callable[[PortStatus], bool] = lambda port: True,
 ) -> None:
-    """Add entities for all network ports, now and whenever a new one appears."""
+    """Add entities for all network ports that are ready, now and whenever another one is."""
     coordinator = entry.runtime_data
     known: set[str] = set()
 
     @callback
     def add_new() -> None:
-        new = [port for key, port in coordinator.data.ports.items() if port.physical and key not in known]
+        ports = coordinator.data.ports.items()
+        new = [port for key, port in ports if port.physical and key not in known and ready(port)]
         if new:
             known.update(port.key for port in new)
             async_add_entities(entity for port in new for entity in create(port))

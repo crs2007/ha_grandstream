@@ -8,6 +8,7 @@ import pytest
 
 from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import (
+    GwnAuthError,
     GwnConnectionError,
     GwnError,
     GwnUnsupportedError,
@@ -230,15 +231,65 @@ async def test_socket_numbers(first: str | None) -> None:
 )
 async def test_numbers_in_names(names: list[str], expected: list[int | None]) -> None:
     """A switch tells its socket numbers in the names of its ports, if all have the same kind of name."""
-    values: dict = {}
+    status = await SnmpBackend(FakeReader(_switch_values(*names))).async_get_status()
+    assert [port.number for port in status.ports.values()] == expected
+
+
+def _switch_values(*names: str) -> dict[str, SnmpValue]:
+    """Return a switch with these ports."""
+    values: dict[str, SnmpValue] = {}
     for index, name in enumerate(names, 1):
         values |= {
             f"{oids.IF_DESCR}.{index}": name.encode(),
             f"{oids.IF_TYPE}.{index}": 53 if name.startswith("Vlan") else 6,
             f"{oids.IF_OPER_STATUS}.{index}": 1,
         }
+    return values
+
+
+# Port 1 supplies 5.4 W, port 2 searches for a device, port 3 can't supply power.
+PSE_STATES: dict[str, SnmpValue] = {f"{oids.PSE_PORT_STATUS}.1.1": 3, f"{oids.PSE_PORT_STATUS}.1.2": 2}
+PSE_POWER: dict[str, SnmpValue] = {f"{oids.GS_PSE_PORT_POWER}.{port}": power for port, power in ((1, 5400), (2, 0))}
+
+
+@pytest.mark.parametrize(
+    ("power", "expected"),
+    [
+        ({}, [(None, None)] * 3),
+        (PSE_STATES, [(True, None), (False, None), (None, None)]),
+        (PSE_POWER, [(True, 5.4), (False, 0), (None, None)]),
+        (PSE_STATES | PSE_POWER, [(True, 5.4), (False, 0), (None, None)]),
+        # The state decides: a device can take so little that the power is rounded to 0.
+        (PSE_STATES | {f"{oids.GS_PSE_PORT_POWER}.1": 0}, [(True, 0), (False, None), (None, None)]),
+        ({f"{oids.PSE_PORT_STATUS}.1.1": b"?"}, [(None, None)] * 3),
+    ],
+)
+@pytest.mark.parametrize("names", [("GE 1", "GE 2", "GE 3"), ("GE 1", "GE 2", "XGE 1")])
+async def test_power_over_ethernet(names: tuple[str, ...], power: dict[str, SnmpValue], expected: list) -> None:
+    """Ports tell if they supply power, as far as the device knows, also next to ports of another kind."""
+    status = await SnmpBackend(FakeReader(_switch_values(*names) | power)).async_get_status()
+    assert [(port.powering, port.power_watts) for port in status.ports.values()] == expected
+
+
+async def test_power_only_for_sockets() -> None:
+    """An interface without a socket supplies no power, even if its number is in the table."""
+    values = _switch_values("GE 1", "Vlan 2") | {f"{oids.PSE_PORT_STATUS}.1.2": 3}
     status = await SnmpBackend(FakeReader(values)).async_get_status()
-    assert [port.number for port in status.ports.values()] == expected
+    assert [port.powering for port in status.ports.values()] == [None, None]
+
+
+@pytest.mark.parametrize("error", [GwnAuthError("noAccess"), GwnConnectionError("no answer")])
+async def test_power_fails(error: GwnError) -> None:
+    """If only the power can't be read, it is unknown and the rest still works."""
+
+    class Reader(FakeReader):
+        async def walk(self, oid: str) -> dict[str, SnmpValue]:
+            if oid == oids.GS_PSE_PORT_POWER:
+                raise error
+            return await super().walk(oid)
+
+    status = await SnmpBackend(Reader(_switch_values("GE 1") | PSE_STATES | PSE_POWER)).async_get_status()
+    assert [(port.link, port.powering, port.power_watts) for port in status.ports.values()] == [(True, None, None)]
 
 
 async def test_status_of_simple_device() -> None:

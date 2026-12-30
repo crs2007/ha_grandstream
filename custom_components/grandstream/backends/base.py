@@ -57,6 +57,8 @@ class PortStatus:
     counter_bits: int
     number: int | None = None  # of the socket, if the device tells it
     enabled: bool | None = None  # the setting, not the link: a port without a cable can be enabled
+    powering: bool | None = None  # supplies power over the cable (PoE), None if the device does not tell
+    power_watts: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

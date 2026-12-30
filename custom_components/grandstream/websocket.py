@@ -20,7 +20,7 @@ import probatio
 
 from .const import DOMAIN
 from .coordinator import GrandstreamConfigEntry, PortRates
-from .entity import is_sfp, port_label
+from .entity import is_poe, is_sfp, port_label
 from .topology import DATA_TOPOLOGY, PortId
 
 
@@ -92,6 +92,9 @@ def _async_describe_ports(hass: HomeAssistant, entry: GrandstreamConfigEntry) ->
                 "link": port.link,
                 "enabled": port.enabled,
                 "speed": port.speed_mbps,
+                "poe": is_poe(coordinator.identity.model, port),
+                "powering": port.powering,
+                "power": port.power_watts,
                 "rx": rates.rx,
                 "tx": rates.tx,
                 "entity": link and link.entity_id,

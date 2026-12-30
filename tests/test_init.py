@@ -27,7 +27,7 @@ from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, PortStatus
 from custom_components.grandstream.const import DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
-from custom_components.grandstream.entity import SFP_ICON, is_sfp, port_label
+from custom_components.grandstream.entity import SFP_ICON, is_poe, is_sfp, port_label
 from custom_components.grandstream.topology import DATA_TOPOLOGY
 
 from .conftest import MAC, FakeReader
@@ -127,6 +127,72 @@ def test_port_label(name: str, number: int | None, label: str) -> None:
 def test_is_sfp(model: str | None, name: str, number: int | None, expected: bool) -> None:
     """SFP sockets are known by their number on a router, or by their name."""
     assert is_sfp(model, PortStatus(name, name, True, True, 1000, 0, 0, 64, number)) is expected
+
+
+@pytest.mark.parametrize(
+    ("model", "name", "number", "powering", "expected"),
+    [
+        ("GWN7711P", "GE 4", 4, None, True),
+        ("GWN7711P", "GE 5", 5, None, False),
+        ("GWN7711P", "GE 5", 5, False, False),  # Grandstream's table can list it anyway
+        ("GWN7711", "GE 1", 1, None, None),
+        ("GWN7710R", "GE 1", 1, None, True),
+        ("GWN7803P", "GE 24", None, None, True),
+        ("GWN7803P", "SFP 1", None, None, False),
+        ("GWN7721P", "GE 1", 1, None, None),
+        ("GWN7721P", "GE 1", 1, False, True),
+        (None, "GE 1", 1, None, None),
+    ],
+)
+def test_is_poe(model: str | None, name: str, number: int | None, powering: bool | None, expected: bool | None) -> None:
+    """PoE ports are known by the model, else by what the device tells. Otherwise nothing is claimed."""
+    port = PortStatus(name, name, True, True, 1000, 0, 0, 64, number, powering=powering)
+    assert is_poe(model, port) is expected
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_power_over_ethernet(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """A PoE port gets its entities once the device tells its power, such as after a firmware update."""
+    router.values = {key: value for key, value in router.values.items() if not key.startswith("1.3.6.1.2.1.31.")}
+    router.values[f"{oids.GS_MODEL}.0"] = b"GWN7711P"
+    for index in (4, 5):
+        router.values |= {
+            f"{oids.IF_DESCR}.{index}": f"GE {index}".encode(),
+            f"{oids.IF_TYPE}.{index}": 6,
+            f"{oids.IF_OPER_STATUS}.{index}": 1,
+        }
+    for table in (oids.IF_DESCR, oids.IF_TYPE, oids.IF_OPER_STATUS):
+        for index in (1, 2, 3):
+            router.values.pop(f"{table}.{index}", None)
+    await _setup(hass, entry)
+
+    registry = er.async_get(hass)
+    links = {
+        port: registry.async_get_entity_id("binary_sensor", DOMAIN, f"{MAC}_port_GE {port}_link") for port in (4, 5)
+    }
+    states = {port: hass.states.get(link) for port, link in links.items() if link}
+    assert {port: state.attributes["poe"] for port, state in states.items() if state} == {4: True, 5: False}
+    assert registry.async_get_entity_id("binary_sensor", DOMAIN, f"{MAC}_port_GE 4_poe") is None
+
+    router.values |= {f"{oids.PSE_PORT_STATUS}.1.4": 3}
+    router.values |= {f"{oids.GS_PSE_PORT_POWER}.4": 5400, f"{oids.GS_PSE_PORT_POWER}.5": 0}
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "binary_sensor", "port_GE 4_poe") == "on"
+    assert _state(hass, "sensor", "port_GE 4_poe_power") == "5.4"
+    names = {
+        entity.original_name
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+        if "_poe" in entity.unique_id
+    }
+    assert names == {"Port 4 PoE", "Port 4 PoE power"}  # and none for port 5
+
+    # Nothing is known about the power: not the last state, which can be wrong by now.
+    del router.values[f"{oids.PSE_PORT_STATUS}.1.4"], router.values[f"{oids.GS_PSE_PORT_POWER}.4"]
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _state(hass, "binary_sensor", "port_GE 4_poe") == "unknown"
+    assert _state(hass, "sensor", "port_GE 4_poe_power") == "unknown"
 
 
 async def test_port_icons(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:

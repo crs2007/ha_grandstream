@@ -35,6 +35,9 @@ IF_CONNECTOR_PRESENT: Final = "1.3.6.1.2.1.31.1.1.1.17"
 # Not the older table of RFC 1213: a GWN7711P gives 1 there for every route, which is no answer but looks like GE 1.
 CIDR_DEFAULT_ROUTE_IF_INDEX: Final = "1.3.6.1.2.1.4.24.4.1.5.0.0.0.0.0.0.0.0"
 
+# POWER-ETHERNET-MIB (RFC 3621): state of the power supply, by group and port. Only ports that can supply power.
+PSE_PORT_STATUS: Final = "1.3.6.1.2.1.105.1.1.6"
+
 # BRIDGE-MIB (RFC 4188): the address a switch identifies itself with
 DOT1D_BASE_BRIDGE_ADDRESS: Final = "1.3.6.1.2.1.17.1.1"
 
@@ -45,6 +48,9 @@ GS_NAME: Final = "1.3.6.1.4.1.42397.1.3.1.2"
 GS_MAC: Final = "1.3.6.1.4.1.42397.1.3.1.3"
 GS_FIRMWARE: Final = "1.3.6.1.4.1.42397.1.3.1.4"
 GS_SERIAL: Final = "1.3.6.1.4.1.42397.1.3.1.9"
+
+# gwnPowerEthernetExtMIB of small switches: milliwatts by port number, 0 also for ports that can't supply power
+GS_PSE_PORT_POWER: Final = "1.3.6.1.4.1.42397.1.4.8.3.3.1.3"
 
 # GRANDSTREAM-GWN-PRODUCTS-AP-MIB: access points have only the serial number in the common part
 GS_AP_MODEL: Final = "1.3.6.1.4.1.42397.1.1.2.1"

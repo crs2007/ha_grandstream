@@ -108,11 +108,20 @@
         "state_attributes": {
           "link_speed": {
             "name": "Link speed (Mbit/s)"
+          },
+          "poe": {
+            "name": "PoE port"
           }
         }
+      },
+      "port_poe": {
+        "name": "{port} PoE"
       }
     },
     "sensor": {
+      "port_poe_power": {
+        "name": "{port} PoE power"
+      },
       "port_rx": {
         "name": "{port} received"
       },

@@ -22,7 +22,8 @@
 | Clients | Yes, one list | No | Yes, with network and signal |
 | WAN address, link and traffic | Yes, through the default route (see below) | – | – |
 | WAN table of Grandstream's MIB | **No** | – | – |
-| PoE, temperature | No | No | No |
+| PoE | – | No, with firmware 1.0.7.9 (see below) | – |
+| Temperature | No | No | No |
 | Port turned on or off | Yes | Yes | Not checked |
 | Port of the default route | Yes | No | Not a port, but a bridge |
 | Neighbours (LLDP) and learned addresses per port | No | No, the list is empty | No |
@@ -32,6 +33,7 @@
 - **Not read yet:** WAN state, the clients of routers, CPU and memory. Of the access points' clients, only the number is read.
 - **WAN state:** the GWN7003 returns nothing for the WAN table of Grandstream's MIB. Its default route names the WAN interface instead (`eth0.4` on the recorded one), whose link, speed and counters are in the standard interface table. Grandstream's "Device IPv4" is the address of that interface. This does not tell whether the internet works behind it, and it is untested with two WANs or PPPoE.
 - **Router and access point interfaces:** the GWN7003 and GWN7670 mark almost all interfaces as physical, including virtual ones, so known internal names are left out. On the GWN7003, `eth0` is always up without a speed and carries the ports. The sockets have consecutive MAC addresses that start with the one of `eth0`: sockets 1 to 5 are `eth0.9` to `eth0.13`, 6 to 10 are `eth0.1` to `eth0.5`, and 11 is `ae_wan`. Links and the web page confirm sockets 2, 3, 4, 9 and 11; the others follow from the addresses. `eth0.6` and `eth0.7` share the dummy address `00:aa:bb:01:23:40` and are not sockets. A port whose MAC address was changed by the user keeps its interface name.
+- **PoE:** two GWN7711P with firmware 1.0.7.9 return nothing for the standard table of RFC 3621 (`1.3.6.1.2.1.105`), nor for the PoE objects of Grandstream's MIB (`1.3.6.1.4.1.42397.1.4.8`), read on 2026-12-30. The release notes of beta 1.0.9.21 list "adding PoE and port information in MIB" since 1.0.9.18. The integration reads the state of each port from the first table and its power from the second, by the number of the port. Not checked on a device: whether both exist, the port numbers and the unit.
 - **Access point clients:** on the GWN7670 the columns are one place further than in Grandstream's MIB (January 2026): 1 is a row number, 2 the MAC address, 3 the IP address, and so on.
 
 ## Finding connections
@@ -75,7 +77,8 @@ Run this for each model before a stable release, and record model, firmware and 
 4. Throughput is close to a known download.
 5. With SNMP turned off, Online is off and the log has one line. Everything recovers after turning it on.
 6. The device's CPU load does not rise visibly within an hour.
-7. A switch turns off a port with a connected device, the device loses its link, and it comes back after turning the port on. Note whether the setting survives a restart. On a router, the internet port is not offered in the options.
+7. On a switch that reports PoE: the PoE entities match ports and watts on the web page, also after unplugging a powered device.
+8. A switch turns off a port with a connected device, the device loses its link, and it comes back after turning the port on. Note whether the setting survives a restart. On a router, the internet port is not offered in the options.
 
 ### Results
 
@@ -89,7 +92,8 @@ As of 2026-12-29. Checks 1, 2, 4 and 6 were done on 2026-12-28. "Open" means not
 | 4. Throughput | Done, see below | Open: the test downloads did not pass through it | Done, see below |
 | 5. SNMP turned off | Open: changes a setting of the device | Open: changes a setting of the device | Open: changes a setting of the device |
 | 6. CPU load | Done, see below | Open: reports no CPU load, so only its web page can show it | Done, see below |
-| 7. Port turned off and on | Partly: ports without a cable, see above. The internet port is not offered | Partly: port without a cable, see above | Open: changes a setting of the device |
+| 7. PoE | – | Not possible with this firmware | – |
+| 8. Port turned off and on | Partly: ports without a cable, see above. The internet port is not offered | Partly: port without a cable, see above | Open: changes a setting of the device |
 
 **Router's device list:** the web page of the GWN7003 lists all devices with MAC address and uptime. The uptimes the integration read agree with that list within 8 minutes. When the list was loaded is not known exactly, so a smaller difference could not be shown. The web page of each device was not opened.
 

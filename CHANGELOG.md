@@ -4,6 +4,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- PoE ports: the link of each port has the attribute `poe`, on models whose data sheet or manual tells which ports can supply power.
+- Whether a PoE port supplies power, and how many watts, if the device reports it. The dashboard cards then show it with the yellow light, instead of what is set in the card. The GWN7711P needs firmware 1.0.9.18 or newer for this, according to its release notes. Tested with simulated devices only.
+
 ## [2027.1.0b2] - 2026-12-29
 
 Second beta. The connections on the map were compared with the actual cables of one home network. The number of Wi-Fi clients was not yet compared with the web pages of the access points.

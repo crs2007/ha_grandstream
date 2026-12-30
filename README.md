@@ -78,6 +78,7 @@ Four settings are in the options of the device entry:
 | Uptime | Enabled | Start time of the device |
 | Link, per network port | Enabled | Named after the port, such as `Port 4` |
 | Link speed, received, sent, per network port | Disabled | Enable the ones you need on the device page |
+| PoE, PoE power, per PoE port | Only if the device reports it | Whether the port supplies power, and the watts, which are disabled at first. See [Power over Ethernet](#power-over-ethernet) |
 | Firmware | Only if you turn on the check | Installed and newest version |
 | Switch, per chosen port | Only for ports you choose | Turns the port on and off |
 
@@ -100,6 +101,16 @@ On the page of the integration, routers, switches and access points have their o
 Home Assistant has no setting for these colors and device icons, so the integration loads a small script into the user interface. Reload the page in your browser after installing or updating. If a new Home Assistant version changes these pages, the standard look returns and nothing else is affected.
 
 Received and sent need two readings, so they are unknown for the first interval after a start.
+
+## Power over Ethernet
+
+**Which ports are PoE ports:** the link of each port has the attribute `poe`, which is true or false. The integration knows this from data sheets and manuals for the GWN7711P and GWN7710R (ports 1 to 4) and for the GWN7801P, 7802P, 7803P, 7806P and 7813P (every RJ45 port). On other models the attribute is missing, unless the device reports PoE itself.
+
+**Whether a port supplies power:** only the device can tell. If it does, each PoE port gets the entity `Port 2 PoE`, which is on while the port supplies power, and `Port 2 PoE power` in watts. They appear by themselves after a firmware update.
+
+The GWN7711P with firmware 1.0.7.9 does not report it. Grandstream's release notes announce it for firmware 1.0.9.18 and newer, from which you can't go back to an older version. This part follows Grandstream's MIB and the standard RFC 3621, and has not been tried on a device that reports it.
+
+A link does not mean power: a computer on a PoE port has a link and takes none.
 
 ## Open the device's web page
 
@@ -146,7 +157,7 @@ Every device card shows a picture of the device, how many ports are connected, h
 | On the card | Meaning |
 |---|---|
 | Green light | Connected. It blinks with traffic, faster with more |
-| Yellow light | Powers a device over the cable. The devices don't report this, so choose these ports in the card |
+| Yellow light | Powers a device over the cable. If the device doesn't [report this](#power-over-ethernet), choose these ports in the card |
 | `100M` next to the number | Connected at less than 1 Gbit/s. With more than 12 ports, the number is yellow and underlined |
 | Faded socket, `off` | Turned off in the device's settings |
 | Lock | Cannot be turned off from this card |
@@ -170,7 +181,7 @@ All options can be set in the card editor:
 | `legend` | `false` hides the explanation of the lights |
 | `locked_ports` | Ports that cannot be turned off from this card |
 | `important_ports` | Ports that give a warning when they are off or have no link |
-| `poe_ports` | Ports that power a device |
+| `poe_ports` | Ports that power a device. Their yellow light is on while they have a link. Not needed if the device [reports PoE](#power-over-ethernet): then the light shows whether the port supplies power |
 | `port_notes` | What stops when a port is off, shown before turning it off |
 | `power_switch` | The smart outlet that powers the device. The card shows its state and asks before switching it |
 | `power_tap_action` | An [action](https://www.home-assistant.io/dashboards/actions/) to run instead, such as a script |

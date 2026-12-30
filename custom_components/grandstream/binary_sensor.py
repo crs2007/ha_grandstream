@@ -19,6 +19,7 @@ from .entity import (
     GrandstreamEntity,
     GrandstreamPortEntity,
     async_add_port_entities,
+    is_poe,
     is_sfp,
 )
 
@@ -32,6 +33,12 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities([OnlineSensor(coordinator)])
     async_add_port_entities(entry, async_add_entities, lambda port: [LinkSensor(coordinator, port)])
+    async_add_port_entities(
+        entry,
+        async_add_entities,
+        lambda port: [PoeSensor(coordinator, port)],
+        lambda port: port.powering is not None and bool(is_poe(coordinator.identity.model, port)),
+    )
 
 
 class OnlineSensor(GrandstreamEntity, BinarySensorEntity):
@@ -74,7 +81,26 @@ class LinkSensor(GrandstreamPortEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the speed in Mbit/s; frontend/device-icons.js colors the icon by it."""
+        """Return the speed in Mbit/s, which frontend/device-icons.js colors the icon by, and if it is a PoE port."""
         port = self.coordinator.data.ports[self._port_key]
         # Some devices report 0 when they don't know the speed.
-        return {"link_speed": (port.speed_mbps or None) if port.link else None}
+        attributes: dict[str, Any] = {"link_speed": (port.speed_mbps or None) if port.link else None}
+        if (poe := is_poe(self.coordinator.identity.model, port)) is not None:
+            attributes["poe"] = poe
+        return attributes
+
+
+class PoeSensor(GrandstreamPortEntity, BinarySensorEntity):
+    """Whether a port supplies power to the connected device. Exists only if the device tells."""
+
+    _attr_device_class = BinarySensorDeviceClass.POWER
+    _attr_translation_key = "port_poe"
+
+    def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, port, "poe")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return True while the port supplies power."""
+        return self.coordinator.data.ports[self._port_key].powering
