@@ -34,7 +34,55 @@
 - **WAN state:** the GWN7003 returns nothing for the WAN table of Grandstream's MIB. Its default route names the WAN interface instead (`eth0.4` on the recorded one), whose link, speed and counters are in the standard interface table. Grandstream's "Device IPv4" is the address of that interface. This does not tell whether the internet works behind it, and it is untested with two WANs or PPPoE.
 - **Router and access point interfaces:** the GWN7003 and GWN7670 mark almost all interfaces as physical, including virtual ones, so known internal names are left out. On the GWN7003, `eth0` is always up without a speed and carries the ports. The sockets have consecutive MAC addresses that start with the one of `eth0`: sockets 1 to 5 are `eth0.9` to `eth0.13`, 6 to 10 are `eth0.1` to `eth0.5`, and 11 is `ae_wan`. Links and the web page confirm sockets 2, 3, 4, 9 and 11; the others follow from the addresses. `eth0.6` and `eth0.7` share the dummy address `00:aa:bb:01:23:40` and are not sockets. A port whose MAC address was changed by the user keeps its interface name.
 - **PoE:** two GWN7711P with firmware 1.0.7.9 return nothing for the standard table of RFC 3621 (`1.3.6.1.2.1.105`), nor for the PoE objects of Grandstream's MIB (`1.3.6.1.4.1.42397.1.4.8`), read on 2026-12-30. The release notes of beta 1.0.9.21 list "adding PoE and port information in MIB" since 1.0.9.18. The integration reads the state of each port from the first table and its power from the second, by the number of the port. Not checked on a device: whether both exist, the port numbers and the unit.
-- **Access point clients:** on the GWN7670 the columns are one place further than in Grandstream's MIB (January 2026): 1 is a row number, 2 the MAC address, 3 the IP address, and so on.
+- **Access point clients:** on the GWN7670 the columns are one place further than in Grandstream's MIB (January 2026): 1 is a row number, 2 the MAC address, 3 the IP address, and so on. All columns are [listed below](#clients).
+
+## Load, radios and clients
+
+None of this is read by the integration yet, except the number of clients. It comes from [Grandstream's MIB of January 2026](https://www.grandstream.com/hubfs/MIBs/GWN_SNMP_MIB_2026Jan.zip) and two recordings of each of three GWN7670 (firmware 1.0.29.7), 92 minutes apart, on 2026-12-27. The MIB gives names but no units. "Confirmed" means that the recorded values also fit the name.
+
+### Radios
+
+Table `1.3.6.1.4.1.42397.1.1.3.1.1`, one row for 2.4 GHz and one for 5 GHz. The columns are the ones of the MIB.
+
+| Column | Name in the MIB | Result |
+|---|---|---|
+| 4 | Channel | Confirmed. Two of the six radios changed it between the recordings |
+| 5 | Transmit power | Not confirmed: always 20 (2.4 GHz) or 18 (5 GHz), probably dBm |
+| 6, 7, 8 | Sent frames: total, management, data | Confirmed: 6 is 7 and 8 together |
+| 9 | Sent data bytes | Confirmed: close to the bytes sent by the wireless interfaces |
+| 10 | Dropped when sending | Always 0, so it may not be counted |
+| 11, 12, 14 | Received frames: total, data, management | Confirmed: 11 is 12 and 14 together |
+| 13 | Received data bytes | Confirmed, like 9 |
+| 15 | Received bad | 0 to 8 since the start almost 7 hours before the first recording, and no change between the recordings |
+
+- **No rate of failed or repeated packets:** column 14 looked like failed packets, but counts management frames. Columns 10 and 15 hardly move. So the access points give no measure of interference.
+- **Overflow:** all counters have 32 bits. The busiest radio sent 1.4 GB in 92 minutes, so the bytes can overflow within hours, or within minutes at full speed.
+
+### Clients
+
+Table `1.3.6.1.4.1.42397.1.1.3.3.1`. Column 1 is a row number that the MIB does not have, so every other column is one place further than there.
+
+| Column | Name in the MIB | Result |
+|---|---|---|
+| 2, 3 | MAC address, IP address | Confirmed |
+| 4, 5 | MAC address and name of the Wi-Fi network | Confirmed. Empty for one client that was connected |
+| 6 | RSSI | Unit not confirmed: 14 to 67, so not dBm. Probably dB above the noise. Higher is better |
+| 7 | Connected time | Confirmed, in 1/100 s: it grew by the time between the recordings, or started again |
+| 8, 9, 10 | Manufacturer, host name, operating system | Often empty |
+| 11, 14 | Send rate, receive rate | Probably Mbit/s of the last packets. Idle clients show 1 or 6, so a low rate alone means nothing |
+| 12, 13 | Sent data frames, bytes | Confirmed: from the access point to the client |
+| 15, 16 | Received data frames, bytes | Confirmed: from the client to the access point |
+| 17, 18 | `node54`, `node55` | Always 0, and not explained |
+
+The direction follows from one client that was connected for 16 minutes: column 13 showed 419 MB, while its radio received only 55 MB in the whole 92 minutes but sent 1.4 GB.
+
+### CPU and memory
+
+The GWN7003 and GWN7670 have the standard tables of Net-SNMP, the GWN7711P has none of them.
+
+- **CPU:** `1.3.6.1.4.1.2021.11`, in 1/100 s: 50 user, 51 nice, 52 system, 53 idle, 54 wait, 56 interrupts, 61 software interrupts. Confirmed: on the access points they add up to the time between the recordings times the 4 processors, within 0.4%, and on the router to its uptime times 2. The load is therefore everything except 53 and 54: 3.7 to 4.6% on the access points.
+- **Load average:** about 3.1 on access points whose CPU is 4% busy, so it does not show the load.
+- **Memory:** `1.3.6.1.4.1.2021.4`, in kB: 5 total, 6 free, 14 buffers, 15 cached. Only the router also gives the available memory (27). There, free, buffers and cached together are 17% more than that, so on the access points this sum is an upper limit.
 
 ## Finding connections
 
