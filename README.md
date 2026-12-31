@@ -78,6 +78,8 @@ Four settings are in the options of the device entry:
 | Uptime | Enabled | Start time of the device |
 | Link, per network port | Enabled | Named after the port, such as `Port 4` |
 | Link speed, received, sent, per network port | Disabled | Enable the ones you need on the device page |
+| CPU load, memory usage | Disabled, and only if the device reports it | In percent. On access points the memory usage is a lower limit, because they don't tell how much of the cache can be freed |
+| Errors per hour, per network port | Disabled, and only if the device reports it | Broken packets, received and sent together. A cable or plug can be the cause |
 | PoE, PoE power, per PoE port | Only if the device reports it | Whether the port supplies power, and the watts, which are disabled at first. See [Power over Ethernet](#power-over-ethernet) |
 | Firmware | Only if you turn on the check | Installed and newest version |
 | Switch, per chosen port | Only for ports you choose | Turns the port on and off |
@@ -101,6 +103,8 @@ On the page of the integration, routers, switches and access points have their o
 Home Assistant has no setting for these colors and device icons, so the integration loads a small script into the user interface. Reload the page in your browser after installing or updating. If a new Home Assistant version changes these pages, the standard look returns and nothing else is affected.
 
 Received and sent need two readings, so they are unknown for the first interval after a start.
+
+CPU load, memory usage and errors are read every 5 minutes, whatever the update interval is. CPU load and errors compare two readings, so they are unknown for the first 5 minutes after a start, and after the device restarts.
 
 ## Power over Ethernet
 

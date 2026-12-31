@@ -49,6 +49,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Grandst
         # Interface names (eth0, br-lan) are kept: they are needed and not personal.
         "ports": [asdict(port) for port in coordinator.data.ports.values()],
         "wifi_clients": coordinator.data.wifi_clients,
+        "health": asdict(coordinator.health.data),
         "links": [
             {
                 "ends": [{"device": numbers[mac], "port": key} for mac, key in link.ends],

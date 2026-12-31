@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 
@@ -62,6 +63,27 @@ class PortStatus:
 
 
 @dataclass(frozen=True, slots=True)
+class PortCounters:
+    """What went wrong on a port since the device started, and its broadcasts. None if the device does not count it."""
+
+    in_errors: int | None = None
+    out_errors: int | None = None
+    in_discards: int | None = None
+    out_discards: int | None = None
+    in_broadcast: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SystemStatus:
+    """CPU time since the device started, in ticks of all processors together, and memory in kB."""
+
+    cpu_ticks: int | None = None
+    cpu_idle_ticks: int | None = None
+    memory_total: int | None = None
+    memory_available: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class DeviceStatus:
     """One poll of a device."""
 
@@ -83,6 +105,18 @@ class GwnBackend(ABC):
     @abstractmethod
     async def async_get_status(self) -> DeviceStatus:
         """Read the current state. Raises a GwnError if the device does not answer."""
+
+    @abstractmethod
+    async def async_get_uptime(self) -> float | None:
+        """Return the seconds since the device started. Raises a GwnError if there is no answer."""
+
+    @abstractmethod
+    async def async_get_counters(self, keys: Iterable[str]) -> dict[str, PortCounters]:
+        """Read the error counters of these ports, as far as the device lists them."""
+
+    @abstractmethod
+    async def async_get_system(self) -> SystemStatus:
+        """Read the load of the device, as far as it tells."""
 
     @abstractmethod
     async def async_get_uplinks(self) -> set[str]:

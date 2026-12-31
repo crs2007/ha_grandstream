@@ -5,8 +5,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Awaitable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import logging
 from time import monotonic
@@ -28,7 +28,9 @@ from .backends.base import (
     GwnError,
     GwnUplinkError,
     GwnWriteError,
+    PortCounters,
     PortStatus,
+    SystemStatus,
 )
 from .backends.snmp import PysnmpReader, SnmpBackend, SnmpConfig
 from .const import (
@@ -45,6 +47,9 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Errors and load change slowly, and every value costs a request.
+HEALTH_INTERVAL = timedelta(minutes=5)
 
 # Requests to turn off different ports of a device within this many seconds count as one command.
 OFF_WINDOW = 0.5
@@ -89,6 +94,17 @@ class GrandstreamData:
     measured: float  # monotonic time of the counters
 
 
+@dataclass(frozen=True, slots=True)
+class HealthData:
+    """Values that are read less often. Empty as long as the device does not tell them."""
+
+    counters: dict[str, PortCounters] = field(default_factory=dict)
+    system: SystemStatus = SystemStatus()
+    errors_per_hour: dict[str, float] = field(default_factory=dict)  # by port, received and sent together
+    cpu_percent: float | None = None
+    memory_percent: float | None = None
+
+
 def counter_rate(previous: int | None, current: int | None, bits: int, seconds: float) -> float | None:
     """Return bits per second between two byte counters, None if they can't be compared."""
     if previous is None or current is None or seconds <= 0:
@@ -99,6 +115,40 @@ def counter_rate(previous: int | None, current: int | None, bits: int, seconds: 
             return None
         delta += 2**32
     return delta * 8 / seconds
+
+
+def errors_per_hour(previous: PortCounters, current: PortCounters, seconds: float) -> float | None:
+    """Return the errors per hour between two readings, None if they can't be compared.
+
+    A smaller number means that the counter was reset: four billion errors don't happen between two readings.
+    """
+    pairs = [(previous.in_errors, current.in_errors), (previous.out_errors, current.out_errors)]
+    known = [(old, new) for old, new in pairs if old is not None and new is not None]
+    if not known or seconds <= 0 or any(new < old for old, new in known):
+        return None
+    return sum(new - old for old, new in known) * 3600 / seconds
+
+
+def cpu_percent(previous: SystemStatus, current: SystemStatus) -> float | None:
+    """Return how busy the processors were between two readings, None if they can't be compared."""
+    if (
+        previous.cpu_ticks is None
+        or previous.cpu_idle_ticks is None
+        or current.cpu_ticks is None
+        or current.cpu_idle_ticks is None
+    ):
+        return None
+    # The counters have 32 bits: with four processors, the idle time overflows after about four months.
+    ticks = (current.cpu_ticks - previous.cpu_ticks) % 2**32
+    idle = (current.cpu_idle_ticks - previous.cpu_idle_ticks) % 2**32
+    return 100 * (1 - idle / ticks) if idle <= ticks and ticks else None
+
+
+def memory_percent(system: SystemStatus) -> float | None:
+    """Return how much of the memory is in use, None if the device does not tell."""
+    if not system.memory_total or system.memory_available is None:
+        return None
+    return 100 * (1 - system.memory_available / system.memory_total)
 
 
 class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
@@ -119,6 +169,7 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
             ),
         )
         self._backend = backend
+        self.health = HealthCoordinator(hass, self, backend)
         self._previous: tuple[float, DeviceStatus] | None = None
         self._uplinks: frozenset[str] = frozenset()
         self._firmware_outdated = False  # read it again: the device restarted, perhaps for an update
@@ -272,3 +323,61 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
             translation_key="update_failed",
             translation_placeholders={"error": str(err)},
         )
+
+
+class HealthCoordinator(DataUpdateCoordinator[HealthData]):
+    """Reads errors and load of the same device, less often.
+
+    It never fails: whether the device answers is up to the other coordinator, and not every device has these values.
+    """
+
+    def __init__(self, hass: HomeAssistant, device: GrandstreamCoordinator, backend: GwnBackend) -> None:
+        """Initialize the coordinator."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=device.config_entry,
+            name=f"{device.name} health",
+            update_interval=HEALTH_INTERVAL,
+        )
+        self.data = HealthData()
+        self._device = device
+        self._backend = backend
+        self._previous: tuple[float, float, HealthData] | None = None  # when, uptime, values
+
+    async def _async_update_data(self) -> HealthData:
+        """Read the values and compare them with the reading before."""
+        try:
+            # First, because the counters start again with the device. A silent device is asked nothing else.
+            uptime = await self._backend.async_get_uptime() or 0
+        except GwnError as err:
+            _LOGGER.debug("Could not read the uptime: %s", err)
+            return HealthData()
+        now = monotonic()
+        ports = [key for key, port in self._device.data.ports.items() if port.physical]
+        counters = await self._read("error counters", self._backend.async_get_counters(ports)) or {}
+        system = await self._read("CPU and memory", self._backend.async_get_system()) or SystemStatus()
+        data = HealthData(counters=counters, system=system, memory_percent=memory_percent(system))
+        if self._previous is not None and uptime >= self._previous[1]:
+            then, _, before = self._previous
+            errors = {
+                key: errors_per_hour(before.counters[key], port, now - then)
+                for key, port in counters.items()
+                if key in before.counters
+            }
+            data = replace(
+                data,
+                errors_per_hour={key: value for key, value in errors.items() if value is not None},
+                cpu_percent=cpu_percent(before.system, system),
+            )
+        self._previous = (now, uptime, data)
+        return data
+
+    @staticmethod
+    async def _read[T](what: str, values: Awaitable[T]) -> T | None:
+        """Return the values, or None if the device refuses them."""
+        try:
+            return await values
+        except GwnError as err:
+            _LOGGER.debug("Could not read %s: %s", what, err)
+            return None

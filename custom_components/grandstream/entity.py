@@ -120,4 +120,5 @@ def async_add_port_entities(
             async_add_entities(entity for port in new for entity in create(port))
 
     entry.async_on_unload(coordinator.async_add_listener(add_new))
+    entry.async_on_unload(coordinator.health.async_add_listener(add_new))  # it can be what makes a port ready
     add_new()

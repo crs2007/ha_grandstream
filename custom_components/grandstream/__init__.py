@@ -54,6 +54,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) 
 
     coordinator = GrandstreamCoordinator(hass, entry, backend)
     await coordinator.async_config_entry_first_refresh()
+    await coordinator.health.async_refresh()  # does not raise: the device works without these values
     entry.runtime_data = coordinator
     _async_remove_unwanted_entities(hass, entry)
     _async_compare_traffic(hass, entry)
