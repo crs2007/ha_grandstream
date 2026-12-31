@@ -4,6 +4,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import Any
+
 import pytest
 
 from custom_components.grandstream.backends import oids
@@ -15,10 +18,11 @@ from custom_components.grandstream.backends.base import (
     GwnUplinkError,
     GwnWriteError,
     PortCounters,
+    PortStatus,
     SystemStatus,
 )
 from custom_components.grandstream.backends.snmp import SnmpBackend, SnmpValue, format_mac, text
-from custom_components.grandstream.coordinator import counter_rate, cpu_percent, errors_per_hour, memory_percent
+from custom_components.grandstream.coordinator import counter_rate, cpu_percent, link_load, memory_percent, per_hour
 
 from .conftest import FakeReader, load_walk
 
@@ -80,9 +84,28 @@ def test_counter_rate(
         (PortCounters(10, 5), PortCounters(12, 6), 0, None),
     ],
 )
-def test_errors_per_hour(previous: PortCounters, current: PortCounters, seconds: float, expected: float | None) -> None:
+def test_per_hour(previous: PortCounters, current: PortCounters, seconds: float, expected: float | None) -> None:
     """Both directions count, and a reset gives no value instead of a huge one."""
-    assert errors_per_hour(previous, current, seconds) == expected
+    assert per_hour(previous, current, ("in_errors", "out_errors"), seconds) == expected
+
+
+@pytest.mark.parametrize(
+    ("change", "seconds", "expected"),
+    [
+        ({"rx_bytes": 1_000, "tx_bytes": 9_375_000_000}, 100.0, 0.75),  # the busier direction counts
+        ({"rx_bytes": None, "tx_bytes": 0}, 100.0, 0),
+        ({"rx_bytes": None, "tx_bytes": None}, 100.0, None),
+        ({"rx_bytes": 1_000}, 0.0, None),  # no new poll
+        ({"speed_mbps": 100}, 100.0, None),  # changed in between
+        ({"speed_mbps": None}, 100.0, None),
+        ({"link": False}, 100.0, None),
+        ({"counter_bits": 32}, 100.0, None),
+    ],
+)
+def test_link_load(change: dict[str, Any], seconds: float, expected: float | None) -> None:
+    """The load needs a steady link and counters that don't overflow."""
+    port = PortStatus("GE 1", "GE 1", True, True, 1000, 0, 0, 64)
+    assert link_load(port, replace(port, **change), seconds) == expected
 
 
 @pytest.mark.parametrize(
