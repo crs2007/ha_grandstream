@@ -19,6 +19,8 @@
 | Serial number | Yes | No | Yes |
 | Interfaces, 64-bit counters | Yes, internal ones too | Yes | Yes, internal ones too |
 | CPU and memory | Yes | No | Yes |
+| Errors and dropped packets per port | Yes | Yes | Yes |
+| Received broadcasts per port | No, always 0 | Yes | No, always 0 |
 | Clients | Yes, one list | No | Yes, with network and signal |
 | WAN address, link and traffic | Yes, through the default route (see below) | – | – |
 | WAN table of Grandstream's MIB | **No** | – | – |
@@ -30,7 +32,7 @@
 
 ## What is known to be missing
 
-- **Not read yet:** WAN state, the clients of routers, CPU and memory. Of the access points' clients, only the number is read.
+- **Not read yet:** WAN state and the clients of routers. Of the access points' clients, only the number is read.
 - **WAN state:** the GWN7003 returns nothing for the WAN table of Grandstream's MIB. Its default route names the WAN interface instead (`eth0.4` on the recorded one), whose link, speed and counters are in the standard interface table. Grandstream's "Device IPv4" is the address of that interface. This does not tell whether the internet works behind it, and it is untested with two WANs or PPPoE.
 - **Router and access point interfaces:** the GWN7003 and GWN7670 mark almost all interfaces as physical, including virtual ones, so known internal names are left out. On the GWN7003, `eth0` is always up without a speed and carries the ports. The sockets have consecutive MAC addresses that start with the one of `eth0`: sockets 1 to 5 are `eth0.9` to `eth0.13`, 6 to 10 are `eth0.1` to `eth0.5`, and 11 is `ae_wan`. Links and the web page confirm sockets 2, 3, 4, 9 and 11; the others follow from the addresses. `eth0.6` and `eth0.7` share the dummy address `00:aa:bb:01:23:40` and are not sockets. A port whose MAC address was changed by the user keeps its interface name.
 - **PoE:** two GWN7711P with firmware 1.0.7.9 return nothing for the standard table of RFC 3621 (`1.3.6.1.2.1.105`), nor for the PoE objects of Grandstream's MIB (`1.3.6.1.4.1.42397.1.4.8`), read on 2026-12-30. The release notes of beta 1.0.9.21 list "adding PoE and port information in MIB" since 1.0.9.18. The integration reads the state of each port from the first table and its power from the second, by the number of the port. Not checked on a device: whether both exist, the port numbers and the unit.
@@ -38,7 +40,7 @@
 
 ## Load, radios and clients
 
-None of this is read by the integration yet, except the number of clients. It comes from [Grandstream's MIB of January 2026](https://www.grandstream.com/hubfs/MIBs/GWN_SNMP_MIB_2026Jan.zip) and two recordings of each of three GWN7670 (firmware 1.0.29.7), 92 minutes apart, on 2026-12-27. The MIB gives names but no units. "Confirmed" means that the recorded values also fit the name.
+The integration reads CPU, memory and the number of clients, but not the radios and the details of the clients yet. All of this comes from [Grandstream's MIB of January 2026](https://www.grandstream.com/hubfs/MIBs/GWN_SNMP_MIB_2026Jan.zip) and two recordings of each of three GWN7670 (firmware 1.0.29.7), 92 minutes apart, on 2026-12-27. The MIB gives names but no units. "Confirmed" means that the recorded values also fit the name.
 
 ### Radios
 

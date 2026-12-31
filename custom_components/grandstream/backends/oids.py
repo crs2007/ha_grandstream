@@ -24,9 +24,14 @@ IF_PHYS_ADDRESS: Final = "1.3.6.1.2.1.2.2.1.6"
 IF_ADMIN_STATUS: Final = "1.3.6.1.2.1.2.2.1.7"
 IF_OPER_STATUS: Final = "1.3.6.1.2.1.2.2.1.8"
 IF_IN_OCTETS: Final = "1.3.6.1.2.1.2.2.1.10"
+IF_IN_DISCARDS: Final = "1.3.6.1.2.1.2.2.1.13"
+IF_IN_ERRORS: Final = "1.3.6.1.2.1.2.2.1.14"
 IF_OUT_OCTETS: Final = "1.3.6.1.2.1.2.2.1.16"
+IF_OUT_DISCARDS: Final = "1.3.6.1.2.1.2.2.1.19"
+IF_OUT_ERRORS: Final = "1.3.6.1.2.1.2.2.1.20"
 IF_NAME: Final = "1.3.6.1.2.1.31.1.1.1.1"
 IF_HC_IN_OCTETS: Final = "1.3.6.1.2.1.31.1.1.1.6"
+IF_HC_IN_BROADCAST: Final = "1.3.6.1.2.1.31.1.1.1.9"
 IF_HC_OUT_OCTETS: Final = "1.3.6.1.2.1.31.1.1.1.10"
 IF_HIGH_SPEED: Final = "1.3.6.1.2.1.31.1.1.1.15"
 IF_CONNECTOR_PRESENT: Final = "1.3.6.1.2.1.31.1.1.1.17"
@@ -40,6 +45,23 @@ PSE_PORT_STATUS: Final = "1.3.6.1.2.1.105.1.1.6"
 
 # BRIDGE-MIB (RFC 4188): the address a switch identifies itself with
 DOT1D_BASE_BRIDGE_ADDRESS: Final = "1.3.6.1.2.1.17.1.1"
+
+# UCD-SNMP-MIB of Net-SNMP: memory in kB. Only some devices tell the available memory.
+MEM_TOTAL: Final = "1.3.6.1.4.1.2021.4.5"
+MEM_FREE: Final = "1.3.6.1.4.1.2021.4.6"
+MEM_BUFFERS: Final = "1.3.6.1.4.1.2021.4.14"
+MEM_CACHED: Final = "1.3.6.1.4.1.2021.4.15"
+MEM_AVAILABLE: Final = "1.3.6.1.4.1.2021.4.27"
+# The same MIB: CPU time in 1/100 s, of all processors together
+CPU_IDLE: Final = "1.3.6.1.4.1.2021.11.53"
+CPU_WAIT: Final = "1.3.6.1.4.1.2021.11.54"
+CPU_BUSY: Final = (
+    "1.3.6.1.4.1.2021.11.50",  # user
+    "1.3.6.1.4.1.2021.11.51",  # nice
+    "1.3.6.1.4.1.2021.11.52",  # system
+    "1.3.6.1.4.1.2021.11.56",  # interrupts
+    "1.3.6.1.4.1.2021.11.61",  # software interrupts
+)
 
 # GRANDSTREAM-GWN-PRODUCTS-MIB: the same for all product families
 GRANDSTREAM: Final = "1.3.6.1.4.1.42397"

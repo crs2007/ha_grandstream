@@ -91,6 +91,9 @@ async def test_read(port: int, config: dict) -> None:
         status = await SnmpBackend(reader).async_get_status()
         assert status.ports["lo"].link in (True, None)
         assert status.uptime_seconds
+        system = await SnmpBackend(reader).async_get_system()
+        assert system.memory_total and system.memory_available
+        assert system.memory_total >= system.memory_available
     finally:
         reader.close()
 

@@ -18,14 +18,17 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.grandstream import _fingerprint
 from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnAuthError, GwnConnectionError, PortStatus
+from custom_components.grandstream.backends.snmp import SnmpValue
 from custom_components.grandstream.const import DOMAIN
+from custom_components.grandstream.coordinator import HEALTH_INTERVAL, HealthData
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
 from custom_components.grandstream.entity import SFP_ICON, is_poe, is_sfp, port_label
 from custom_components.grandstream.topology import DATA_TOPOLOGY
@@ -343,6 +346,108 @@ async def test_rates(hass: HomeAssistant, router: FakeReader, entry: MockConfigE
     assert _state(hass, "sensor", "port_eth0_rx") == "unknown"
 
 
+HEALTH: dict[str, SnmpValue] = {
+    f"{oids.IF_IN_ERRORS}.2": 100,
+    f"{oids.IF_OUT_ERRORS}.2": 0,
+    f"{oids.CPU_IDLE}.0": 9000,
+    f"{oids.CPU_BUSY[0]}.0": 1000,
+    f"{oids.MEM_TOTAL}.0": 1000,
+    f"{oids.MEM_AVAILABLE}.0": 400,
+}
+
+
+async def _read_health(hass: HomeAssistant, entry: MockConfigEntry, at: float) -> None:
+    with patch("custom_components.grandstream.coordinator.monotonic", return_value=at):
+        await entry.runtime_data.health.async_refresh()
+    await hass.async_block_till_done()
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_health(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Errors and load need two readings and are unknown after a restart."""
+    router.values |= HEALTH
+    with patch("custom_components.grandstream.coordinator.monotonic", return_value=1000.0):
+        await _setup(hass, entry)
+    assert _state(hass, "sensor", "memory") == "60.0"
+    assert _state(hass, "sensor", "cpu") == "unknown"
+    assert _state(hass, "sensor", "port_eth0_errors") == "unknown"
+
+    router.values |= {f"{oids.HR_SYSTEM_UPTIME}.0": 8_670_000, f"{oids.IF_IN_ERRORS}.2": 110}
+    router.values |= {f"{oids.CPU_IDLE}.0": 9900, f"{oids.CPU_BUSY[0]}.0": 1100}
+    await _read_health(hass, entry, 1300.0)
+    assert float(_state(hass, "sensor", "cpu") or 0) == pytest.approx(10)
+    assert float(_state(hass, "sensor", "port_eth0_errors") or 0) == 120
+
+    # The counters can be higher than before although the device restarted.
+    router.values |= {f"{oids.HR_SYSTEM_UPTIME}.0": 100, f"{oids.IF_IN_ERRORS}.2": 500, f"{oids.CPU_IDLE}.0": 10_000}
+    await _read_health(hass, entry, 1600.0)
+    assert _state(hass, "sensor", "cpu") == "unknown"
+    assert _state(hass, "sensor", "port_eth0_errors") == "unknown"
+    assert _state(hass, "sensor", "memory") == "60.0"
+
+    router.values |= {f"{oids.HR_SYSTEM_UPTIME}.0": 30_100, f"{oids.CPU_IDLE}.0": 10_100}
+    await _read_health(hass, entry, 1900.0)
+    assert float(_state(hass, "sensor", "port_eth0_errors") or 1) == 0
+    assert _state(hass, "sensor", "cpu") == "0.0"
+
+
+async def test_health_is_disabled(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """The sensors wait until the user wants them, and exist only for what the device reports."""
+    router.values |= HEALTH
+    await _setup(hass, entry)
+    registry = er.async_get(hass)
+    for key in ("cpu", "memory", "port_eth0_errors"):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_{key}")
+        assert entity_id
+        entity = registry.async_get(entity_id)
+        assert entity
+        assert (entity.disabled, entity.entity_category) == (True, EntityCategory.DIAGNOSTIC)
+    assert not registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_port_br-lan_errors")
+
+
+async def test_health_every_five_minutes(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Polls leave the extra values alone, and sensors appear once the device reports them."""
+    await _setup(hass, entry)
+    router.gets.clear()
+    await entry.runtime_data.async_refresh()
+    assert router.gets == []
+
+    router.values |= HEALTH
+    async_fire_time_changed(hass, dt_util.utcnow() + HEALTH_INTERVAL + HEALTH_INTERVAL / 10)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(router.gets) == 14  # 5 for the port, 7 for the CPU and 2 for the memory
+    registry = er.async_get(hass)
+    for key in ("cpu", "memory", "port_eth0_errors"):
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_{key}"), key
+
+
+@pytest.mark.parametrize("error", [GwnAuthError("noAccess"), GwnConnectionError("no answer")])
+@pytest.mark.parametrize("refused", [oids.HR_SYSTEM_UPTIME, oids.IF_OUT_ERRORS, oids.CPU_WAIT])
+async def test_health_fails(
+    hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry, refused: str, error: Exception
+) -> None:
+    """If the device refuses the extra values, everything else works and nobody is asked for credentials."""
+    router.values |= HEALTH
+    await _setup(hass, entry)
+
+    async def refuse(oid: str) -> SnmpValue | None:
+        if oid.startswith(refused):
+            raise error
+        return router.values.get(oid)
+
+    with patch.object(router, "get", refuse), patch.object(router, "scalar", refuse):
+        await _read_health(hass, entry, 1300.0)
+    health = entry.runtime_data.health
+    assert health.last_update_success
+    if refused == oids.HR_SYSTEM_UPTIME:
+        assert health.data == HealthData()
+    else:
+        assert bool(health.data.counters) is (refused != oids.IF_OUT_ERRORS)
+        assert (health.data.memory_percent is None) is (refused != oids.IF_OUT_ERRORS)
+    assert _state(hass, "binary_sensor", "online") == "on"
+    assert not hass.config_entries.flow.async_progress()
+
+
 async def test_device_offline(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
     """Values disappear while the device is silent and come back by themselves."""
     await _setup(hass, entry)
@@ -399,12 +504,15 @@ async def test_diagnostics(hass: HomeAssistant, router: FakeReader, entry: MockC
     entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(entry, data={**entry.data, "write_community": "example-writer"})
     hass.config_entries.async_update_entry(entry, options={"url": "https://router.example"})
+    router.values |= HEALTH
     await _setup(hass, entry)
     topology = hass.data[DATA_TOPOLOGY]
     topology.async_connect((OTHER_MAC, "p1"), (MAC, "eth0"))
     result = await async_get_config_entry_diagnostics(hass, entry)
     assert result["identity"]["model"] == "GWN7003"
     assert result["wifi_clients"] is None
+    assert result["health"]["counters"]["eth0"]["in_errors"] == 100
+    assert result["health"]["system"]["memory_total"] == 1000
     ends = [{"device": 0, "port": "eth0"}, {"device": 1, "port": "p1"}]
     assert result["links"] == [{"ends": ends, "manual": True, "difference": None}]
     assert [port["key"] for port in result["ports"]] == ["lo", "eth0", "br-lan"]

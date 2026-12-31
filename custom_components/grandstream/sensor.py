@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2027 Sharon (crs2007)
 # SPDX-License-Identifier: MIT
-"""Uptime, link speed and throughput."""
+"""Uptime, load, link speed, throughput and errors."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfDataRate, UnitOfPower
-from homeassistant.core import HomeAssistant
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfDataRate, UnitOfPower
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .backends.base import PortStatus
-from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, PortRates
+from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, HealthData, PortRates
 from .entity import GrandstreamEntity, GrandstreamPortEntity, async_add_port_entities, is_poe
 
 PARALLEL_UPDATES = 0
@@ -74,6 +74,36 @@ POE_SENSOR = PortSensorDescription(
 )
 
 
+@dataclass(frozen=True, kw_only=True)
+class SystemSensorDescription(SensorEntityDescription):
+    """How to read a value of the device itself."""
+
+    reported_fn: Callable[[HealthData], bool]  # not every device tells it
+    value_fn: Callable[[HealthData], float | None]
+
+
+SYSTEM_SENSORS = (
+    SystemSensorDescription(
+        key="cpu",
+        translation_key="cpu",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        reported_fn=lambda health: health.system.cpu_ticks is not None,
+        value_fn=lambda health: health.cpu_percent,
+    ),
+    SystemSensorDescription(
+        key="memory",
+        translation_key="memory",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        reported_fn=lambda health: health.memory_percent is not None,
+        value_fn=lambda health: health.memory_percent,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: GrandstreamConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
@@ -91,6 +121,30 @@ async def async_setup_entry(
         lambda port: [PortSensor(coordinator, port, POE_SENSOR)],
         lambda port: port.power_watts is not None and bool(is_poe(coordinator.identity.model, port)),
     )
+    async_add_port_entities(
+        entry,
+        async_add_entities,
+        lambda port: [PortErrorsSensor(coordinator, port)],
+        lambda port: _counts_errors(coordinator.health.data, port.key),
+    )
+    known: set[str] = set()
+
+    @callback
+    def add_system() -> None:
+        health = coordinator.health.data
+        new = [item for item in SYSTEM_SENSORS if item.key not in known and item.reported_fn(health)]
+        if new:
+            known.update(item.key for item in new)
+            async_add_entities(SystemSensor(coordinator, item) for item in new)
+
+    # Always listening also keeps the values up to date while all these sensors are disabled.
+    entry.async_on_unload(coordinator.health.async_add_listener(add_system))
+    add_system()
+
+
+def _counts_errors(health: HealthData, key: str) -> bool:
+    counters = health.counters.get(key)
+    return counters is not None and (counters.in_errors is not None or counters.out_errors is not None)
 
 
 class UptimeSensor(GrandstreamEntity, SensorEntity):
@@ -127,3 +181,48 @@ class PortSensor(GrandstreamPortEntity, SensorEntity):
         """Return the value."""
         data = self.coordinator.data
         return self.entity_description.value_fn(data.ports[self._port_key], data.rates.get(self._port_key, PortRates()))
+
+
+class HealthSensor(GrandstreamEntity, SensorEntity):
+    """A value that is read less often; created disabled because few people need it."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+
+    async def async_added_to_hass(self) -> None:
+        """Also show new values when they come between two polls."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.health.async_add_listener(self._handle_coordinator_update))
+
+
+class SystemSensor(HealthSensor):
+    """A value of the device itself."""
+
+    entity_description: SystemSensorDescription
+
+    def __init__(self, coordinator: GrandstreamCoordinator, description: SystemSensorDescription) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the value."""
+        return self.entity_description.value_fn(self.coordinator.health.data)
+
+
+class PortErrorsSensor(GrandstreamPortEntity, HealthSensor):
+    """Broken packets on one port, received and sent."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_translation_key = "port_errors"
+
+    def __init__(self, coordinator: GrandstreamCoordinator, port: PortStatus) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, port, "errors")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the errors per hour."""
+        return self.coordinator.health.data.errors_per_hour.get(self._port_key)

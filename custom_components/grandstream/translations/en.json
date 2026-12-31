@@ -119,6 +119,15 @@
       }
     },
     "sensor": {
+      "cpu": {
+        "name": "CPU load"
+      },
+      "memory": {
+        "name": "Memory usage"
+      },
+      "port_errors": {
+        "name": "{port} errors per hour"
+      },
       "port_poe_power": {
         "name": "{port} PoE power"
       },

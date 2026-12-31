@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 import logging
 import re
@@ -46,7 +46,9 @@ from .base import (
     GwnUnsupportedError,
     GwnUplinkError,
     GwnWriteError,
+    PortCounters,
     PortStatus,
+    SystemStatus,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -384,13 +386,53 @@ class SnmpBackend(GwnBackend):
 
     async def async_get_status(self) -> DeviceStatus:
         """Read uptime and all interfaces."""
+        return DeviceStatus(
+            uptime_seconds=await self.async_get_uptime(),
+            ports=_add_power(await self._read_ports(), *await self._read_power()),
+        )
+
+    async def async_get_uptime(self) -> float | None:
+        """Read how long the device runs."""
         ticks = _number(await self._reader.scalar(oids.HR_SYSTEM_UPTIME))
         if ticks is None:
             ticks = _number(await self._reader.scalar(oids.SYS_UPTIME))
-        return DeviceStatus(
-            uptime_seconds=None if ticks is None else ticks / 100,
-            ports=_add_power(await self._read_ports(), *await self._read_power()),
-        )
+        return None if ticks is None else ticks / 100
+
+    async def async_get_counters(self, keys: Iterable[str]) -> dict[str, PortCounters]:
+        """Read the counters port by port: walking the tables would ask for dozens of virtual interfaces too."""
+
+        async def read(oid: str, index: str) -> int | None:
+            return _number(await self._reader.get(f"{oid}.{index}"))
+
+        interfaces = self._interfaces  # replaced by a poll that runs at the same time
+        return {
+            key: PortCounters(
+                in_errors=await read(oids.IF_IN_ERRORS, index),
+                out_errors=await read(oids.IF_OUT_ERRORS, index),
+                in_discards=await read(oids.IF_IN_DISCARDS, index),
+                out_discards=await read(oids.IF_OUT_DISCARDS, index),
+                in_broadcast=await read(oids.IF_HC_IN_BROADCAST, index),
+            )
+            for key, index in [(key, interfaces[key][0]) for key in keys if key in interfaces]
+        }
+
+    async def async_get_system(self) -> SystemStatus:
+        """Read CPU and memory. A device without these values costs one request for each."""
+
+        async def read(oid: str) -> int | None:
+            return _number(await self._reader.get(f"{oid}.0"))
+
+        ticks = available = None
+        idle = await read(oids.CPU_IDLE) or None  # Net-SNMP gives 0 for the first seconds after its start
+        if idle is not None:
+            idle += await read(oids.CPU_WAIT) or 0
+            ticks = idle + sum([await read(oid) or 0 for oid in oids.CPU_BUSY])
+        if total := await read(oids.MEM_TOTAL):
+            available = await read(oids.MEM_AVAILABLE)
+            if available is None and (free := await read(oids.MEM_FREE)) is not None:
+                # An upper limit: a part of the cache can't be freed.
+                available = free + (await read(oids.MEM_BUFFERS) or 0) + (await read(oids.MEM_CACHED) or 0)
+        return SystemStatus(ticks, idle, total, available)
 
     async def _read_power(self) -> tuple[dict[int, bool], dict[int, float]]:
         """Return which ports supply power and how much, by port number.

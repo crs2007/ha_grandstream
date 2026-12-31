@@ -14,9 +14,11 @@ from custom_components.grandstream.backends.base import (
     GwnUnsupportedError,
     GwnUplinkError,
     GwnWriteError,
+    PortCounters,
+    SystemStatus,
 )
 from custom_components.grandstream.backends.snmp import SnmpBackend, SnmpValue, format_mac, text
-from custom_components.grandstream.coordinator import counter_rate
+from custom_components.grandstream.coordinator import counter_rate, cpu_percent, errors_per_hour, memory_percent
 
 from .conftest import FakeReader, load_walk
 
@@ -65,6 +67,39 @@ def test_counter_rate(
 ) -> None:
     """Rates survive overflow and are unknown after a reset."""
     assert counter_rate(previous, current, bits, seconds) == expected
+
+
+@pytest.mark.parametrize(
+    ("previous", "current", "seconds", "expected"),
+    [
+        (PortCounters(10, 5), PortCounters(12, 6), 300, 36),
+        (PortCounters(10, 5), PortCounters(10, 5), 300, 0),
+        (PortCounters(10, None), PortCounters(12, None), 300, 24),  # only one direction is counted
+        (PortCounters(10, 5), PortCounters(1, 6), 300, None),  # reset
+        (PortCounters(), PortCounters(in_discards=9), 300, None),
+        (PortCounters(10, 5), PortCounters(12, 6), 0, None),
+    ],
+)
+def test_errors_per_hour(previous: PortCounters, current: PortCounters, seconds: float, expected: float | None) -> None:
+    """Both directions count, and a reset gives no value instead of a huge one."""
+    assert errors_per_hour(previous, current, seconds) == expected
+
+
+@pytest.mark.parametrize(
+    ("previous", "current", "expected"),
+    [
+        (SystemStatus(1000, 900), SystemStatus(2000, 1650), 25),
+        (SystemStatus(1000, 900), SystemStatus(2000, 1900), 0),
+        (SystemStatus(2**32 + 500, 2**32 - 100), SystemStatus(1500, 650), 25),  # the idle time overflowed
+        (SystemStatus(1000, 900), SystemStatus(1000, 900), None),
+        (SystemStatus(1000, 900), SystemStatus(1010, 950), None),  # more idle time than time
+        (SystemStatus(), SystemStatus(1000, 900), None),
+        (SystemStatus(1000, 900), SystemStatus(), None),
+    ],
+)
+def test_cpu_percent(previous: SystemStatus, current: SystemStatus, expected: float | None) -> None:
+    """The load is the share of the time that was not idle."""
+    assert cpu_percent(previous, current) == (None if expected is None else pytest.approx(expected))
 
 
 async def test_probe_router() -> None:
@@ -340,6 +375,58 @@ async def test_wifi_clients() -> None:
     reader.error = GwnConnectionError("no answer")
     with pytest.raises(GwnConnectionError):
         await backend.async_get_wifi_clients()
+
+
+COUNTERS = {
+    f"{oids.IF_IN_ERRORS}.2": 1,
+    f"{oids.IF_OUT_ERRORS}.2": 2,
+    f"{oids.IF_IN_DISCARDS}.2": 3,
+    f"{oids.IF_OUT_DISCARDS}.2": 4,
+    f"{oids.IF_HC_IN_BROADCAST}.2": 5,
+}
+
+
+async def test_counters() -> None:
+    """Only the ports asked for are read, with one request for each value."""
+    backend, reader = await _backend()
+    reader.values |= COUNTERS | {f"{oids.IF_IN_ERRORS}.7": 9}
+    assert await backend.async_get_counters(["eth0", "gone"]) == {"eth0": PortCounters(1, 2, 3, 4, 5)}
+    assert sorted(reader.gets) == sorted(COUNTERS)
+
+    reader.values = {}
+    assert await backend.async_get_counters(["eth0"]) == {"eth0": PortCounters()}
+
+
+CPU = {f"{oids.CPU_IDLE}.0": 900, f"{oids.CPU_WAIT}.0": 10} | {f"{oid}.0": 6 for oid in oids.CPU_BUSY}
+MEMORY = {f"{oids.MEM_TOTAL}.0": 1000, f"{oids.MEM_FREE}.0": 300}
+
+
+@pytest.mark.parametrize(
+    ("values", "expected", "used", "requests"),
+    [
+        ({}, SystemStatus(), None, 2),
+        (CPU, SystemStatus(940, 910), None, 8),
+        ({f"{oids.CPU_IDLE}.0": 900}, SystemStatus(900, 900), None, 8),
+        ({f"{oids.CPU_IDLE}.0": 0}, SystemStatus(), None, 2),  # the SNMP service has just started
+        (MEMORY, SystemStatus(None, None, 1000, 300), 70, 6),
+        (
+            MEMORY | {f"{oids.MEM_BUFFERS}.0": 50, f"{oids.MEM_CACHED}.0": 150},
+            SystemStatus(None, None, 1000, 500),
+            50,
+            6,
+        ),
+        (CPU | MEMORY | {f"{oids.MEM_AVAILABLE}.0": 400}, SystemStatus(940, 910, 1000, 400), 60, 9),
+        ({f"{oids.MEM_TOTAL}.0": 1000}, SystemStatus(memory_total=1000), None, 4),
+        ({f"{oids.MEM_TOTAL}.0": 0}, SystemStatus(memory_total=0), None, 2),
+    ],
+)
+async def test_system(values: dict[str, SnmpValue], expected: SystemStatus, used: float | None, requests: int) -> None:
+    """CPU and memory are read as far as they exist, and a device without them is asked only twice."""
+    reader = FakeReader(values)
+    system = await SnmpBackend(reader).async_get_system()
+    assert system == expected
+    assert memory_percent(system) == (None if used is None else pytest.approx(used))
+    assert len(reader.gets) == requests
 
 
 async def test_set_port() -> None:

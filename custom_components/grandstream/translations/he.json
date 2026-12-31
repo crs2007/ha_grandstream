@@ -119,6 +119,15 @@
       }
     },
     "sensor": {
+      "cpu": {
+        "name": "עומס מעבד"
+      },
+      "memory": {
+        "name": "שימוש בזיכרון"
+      },
+      "port_errors": {
+        "name": "{port} שגיאות בשעה"
+      },
       "port_poe_power": {
         "name": "{port} הספק PoE"
       },

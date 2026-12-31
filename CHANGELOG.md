@@ -4,9 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- Sensors for CPU load, memory usage and, per port, errors per hour. They are disabled at first, are read every 5 minutes, and exist only if the device reports the values: the GWN7711P has no CPU load or memory usage. The diagnostics list the counters of errors, dropped packets and broadcasts. Tested with recorded and simulated devices only.
+
 ### Documentation
 
-- What the access points and the router report about load, radios and Wi-Fi clients, compared with Grandstream's MIB: see [Load, radios and clients](docs/devices.md#load-radios-and-clients). The integration does not read it yet.
+- What the access points and the router report about load, radios and Wi-Fi clients, compared with Grandstream's MIB: see [Load, radios and clients](docs/devices.md#load-radios-and-clients). The integration does not read the details of radios and clients yet.
 
 ## [2027.1.0b3] - 2026-12-30
 

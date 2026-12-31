@@ -41,6 +41,7 @@ class FakeReader:
         self.error: GwnError | None = None
         self.closed = 0
         self.writes: list[tuple[str, int]] = []
+        self.gets: list[str] = []
         self.refuses = False
         self.forgets = False
         self.silent = False
@@ -57,6 +58,7 @@ class FakeReader:
 
     async def get(self, oid: str) -> SnmpValue | None:
         """Return the value of one object."""
+        self.gets.append(oid)
         if self.error:
             raise self.error
         return self.values.get(oid)
