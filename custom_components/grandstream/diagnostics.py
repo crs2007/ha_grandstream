@@ -11,14 +11,16 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_HOST, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_AUTH_KEY, CONF_COMMUNITY, CONF_PRIV_KEY, CONF_WRITE_COMMUNITY
+from .const import CONF_AUTH_KEY, CONF_COMMUNITY, CONF_LATENCY_SENSOR, CONF_PRIV_KEY, CONF_WRITE_COMMUNITY
 from .coordinator import GrandstreamConfigEntry
+from .health import DATA_HEALTH
 from .topology import DATA_TOPOLOGY
 
 TO_REDACT = {
     CONF_AUTH_KEY,
     CONF_COMMUNITY,
     CONF_HOST,
+    CONF_LATENCY_SENSOR,
     CONF_PRIV_KEY,
     CONF_URL,
     CONF_USERNAME,
@@ -38,6 +40,14 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Grandst
     for link in links:
         for mac, _ in link.ends:
             numbers.setdefault(mac, len(numbers))
+    monitor = hass.data[DATA_HEALTH]
+    findings = []
+    for rule, port, finding in monitor.findings(coordinator.identity.mac):
+        found = finding.to_dict()
+        if finding.hit and finding.hit.other:
+            mac, key = finding.hit.other
+            found["hit"][-1] = {"device": numbers.setdefault(mac, len(numbers)), "port": key}
+        findings.append({"rule": rule, "port": port, **found})
     return {
         "entry": {
             "data": async_redact_data(dict(entry.data), TO_REDACT),
@@ -50,6 +60,12 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Grandst
         "ports": [asdict(port) for port in coordinator.data.ports.values()],
         "wifi_clients": coordinator.data.wifi_clients,
         "health": asdict(coordinator.health.data),
+        "health_score": {
+            "learning": monitor.is_learning(coordinator.identity.mac),
+            "checks": dict(monitor.scores(coordinator.identity.mac).checks),
+            "findings": findings,
+            "values": monitor.summary(coordinator.identity.mac),
+        },
         "links": [
             {
                 "ends": [{"device": numbers[mac], "port": key} for mac, key in link.ends],

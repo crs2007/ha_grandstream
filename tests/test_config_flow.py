@@ -330,3 +330,25 @@ async def test_options_of_silent_device(hass: HomeAssistant, router: FakeReader,
     assert _offered(await hass.config_entries.options.async_init(entry.entry_id)) == [
         {"value": "eth0", "label": "ETH 0"}
     ]
+
+
+async def test_options_latency(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
+    """Only a router is asked for a latency sensor. The choice can be changed while it is silent, and removed."""
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "latency_sensor" not in result["data_schema"].schema
+
+    router.values[f"{oids.CIDR_DEFAULT_ROUTE_IF_INDEX}.192.0.2.254"] = 2
+    await entry.runtime_data.async_refresh()
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "latency_sensor" in result["data_schema"].schema
+    await _send_options(hass, result, {"scan_interval": 60, "latency_sensor": "sensor.example_ping"})
+    assert entry.options["latency_sensor"] == "sensor.example_ping"
+
+    await hass.config_entries.async_unload(entry.entry_id)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert "latency_sensor" in result["data_schema"].schema
+    await _send_options(hass, result, {"scan_interval": 60})
+    assert "latency_sensor" not in entry.options

@@ -61,6 +61,10 @@ class Series:
             return None
         return self._hours[-1].mean
 
+    def highest(self, time: float) -> float | None:
+        """Return the highest value of the last week."""
+        return max((row.highest for row in self._hours if time // 3600 - row.hour <= KEEP), default=None)
+
     def baseline(self, time: float) -> Baseline | None:
         """Return what is usual at this time of day, give or take an hour. None if too little is known."""
         now = int(time // 3600)

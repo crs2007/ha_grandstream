@@ -63,12 +63,13 @@ To be offered later betas, enable the **Pre-release** switch of the repository, 
 
 Add each router, switch and access point separately. If its address changes later, Home Assistant can follow it when it sees the device's DHCP request.
 
-Four settings are in the options of the device entry:
+These settings are in the options of the device entry:
 
 - **Update interval:** 15 to 600 seconds, 30 by default.
 - **Address of the web page:** where the link to the device leads, if it is not `http://` and the address of the device. See [Open the device's web page](#open-the-devices-web-page).
 - **Check for new firmware:** off by default. See [Firmware](#firmware).
 - **Ports to control:** none by default. See [Turn ports on and off](#turn-ports-on-and-off).
+- **Latency sensor:** only for a router that reports its internet port, none by default. See [Health](#health).
 
 ## Entities
 
@@ -76,6 +77,7 @@ Four settings are in the options of the device entry:
 |---|---|---|
 | Online | Enabled | Off when the device stops answering |
 | Uptime | Enabled | Start time of the device |
+| Health score | Enabled | From 0 to 100, unknown for the first three days. See [Health](#health) |
 | Link, per network port | Enabled | Named after the port, such as `Port 4` |
 | Link speed, received, sent, per network port | Disabled | Enable the ones you need on the device page |
 | CPU load, memory usage | Disabled, and only if the device reports it | In percent. On access points the memory usage is a lower limit, because they don't tell how much of the cache can be freed |
@@ -105,6 +107,31 @@ Home Assistant has no setting for these colors and device icons, so the integrat
 Received and sent need two readings, so they are unknown for the first interval after a start.
 
 CPU load, memory usage and errors are read every 5 minutes, whatever the update interval is. CPU load and errors compare two readings, so they are unknown for the first 5 minutes after a start, and after the device restarts.
+
+## Health
+
+The integration watches every device for signs of a bad cable or an overloaded port, and tells you with a repair under **Settings**. This was tested with simulated devices only. All limits are starting values that were not yet compared with real problems, so please [report](https://github.com/crs2007/ha_grandstream/issues) a repair that is wrong.
+
+### Repairs
+
+| Repair | Appears when | Closes itself after |
+|---|---|---|
+| Damaged cable | A port receives 60 or more broken packets per hour, for an hour. It is an error instead of a warning if the link is also slower than within the last week | 24 hours without the problem |
+| Slow connection between two devices | A cable between two of your Grandstream devices runs at less than 1 Gbit/s for 15 minutes. The [network map](#network-map) must be certain of the connection, or you set it by hand | 1 hour |
+| Overloaded port | A port uses more than 70% of its speed and drops more packets than usual at this time of day, for 15 minutes. Needs three days to learn what is usual | 2 hours |
+
+Each repair says what was found, why it is a problem and what to do. The integration changes nothing by itself. There are at most three new repairs per day, serious ones first. While a device doesn't answer, its repairs stay as they are.
+
+### Health score
+
+Each device has a **Health score** from 0 (bad) to 100 (good). It is unknown for the first three days, while the attribute `learning` is true. Then its attributes show the parts:
+
+- `reliability`: broken packets, lost links, restarts, the speed of cables between your devices, and CPU load and memory usage.
+- `internet`, only for a router that reports its internet port: whether the connection is up, broken and dropped packets on that port, and the latency if you chose a sensor.
+
+What a device doesn't report is left out of its score. With a serious repair, the score is at most 49.
+
+**Latency:** the router doesn't report how fast the internet answers, and this integration sends no pings. If you have a sensor for it, choose it under **Latency sensor** in the options of the router. With the Ping integration of Home Assistant, that is the average round-trip time, which is disabled at first.
 
 ## Power over Ethernet
 
@@ -264,7 +291,8 @@ See [docs/troubleshooting.md](docs/troubleshooting.md).
 ## Privacy
 
 - The integration talks only to the address you enter. If you turn on **Check for new firmware**, it also loads a public page from `www.grandstream.com`, without sending anything about your devices.
-- Diagnostics leave out the address, community, user, keys, MAC, device name and serial number.
+- Diagnostics leave out the address, community, user, keys, MAC, device name, serial number and the name of the latency sensor.
+- For the [health score](#health), Home Assistant stores on its own disk: hourly values of the last week for each device and port, the times of lost links and restarts of the last day, when each device was first seen, its internet port, and the problems that were found. They are listed under the MAC addresses of your Grandstream devices, contain nothing about single Wi-Fi clients, and are deleted when you remove the device.
 - SNMP v1 and v2c are unencrypted. Use v3 where the device offers it, and never open SNMP to the internet.
 
 ## Similar projects

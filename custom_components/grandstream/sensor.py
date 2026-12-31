@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: 2027 Sharon (crs2007)
 # SPDX-License-Identifier: MIT
-"""Uptime, load, link speed, throughput and errors."""
+"""Health score, uptime, load, link speed, throughput and errors."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -21,6 +22,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .backends.base import PortStatus
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, HealthData, PortRates
 from .entity import GrandstreamEntity, GrandstreamPortEntity, async_add_port_entities, is_poe
+from .health import DATA_HEALTH
 
 PARALLEL_UPDATES = 0
 
@@ -109,7 +111,7 @@ async def async_setup_entry(
 ) -> None:
     """Add the sensors of a device."""
     coordinator = entry.runtime_data
-    async_add_entities([UptimeSensor(coordinator)])
+    async_add_entities([UptimeSensor(coordinator), HealthScoreSensor(coordinator)])
     async_add_port_entities(
         entry,
         async_add_entities,
@@ -181,6 +183,47 @@ class PortSensor(GrandstreamPortEntity, SensorEntity):
         """Return the value."""
         data = self.coordinator.data
         return self.entity_description.value_fn(data.ports[self._port_key], data.rates.get(self._port_key, PortRates()))
+
+
+class HealthScoreSensor(GrandstreamEntity, SensorEntity):
+    """How well the device, its cables and the internet connection work, from 0 to 100."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_translation_key = "health_score"
+
+    def __init__(self, coordinator: GrandstreamCoordinator) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, "health_score")
+
+    async def async_added_to_hass(self) -> None:
+        """Also show a new score when it comes between two polls."""
+        await super().async_added_to_hass()
+        monitor = self.hass.data[DATA_HEALTH]
+        self.async_on_remove(monitor.async_add_listener(self._handle_coordinator_update))
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the score, nothing while the integration still learns what is normal."""
+        monitor = self.hass.data[DATA_HEALTH]
+        mac = self.coordinator.identity.mac
+        return None if monitor.is_learning(mac) else _rounded(monitor.scores(mac).overall)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what the score consists of. Only a router has an internet score."""
+        monitor = self.hass.data[DATA_HEALTH]
+        mac = self.coordinator.identity.mac
+        if monitor.is_learning(mac):
+            return {"learning": True}
+        scores = monitor.scores(mac)
+        attributes: dict[str, Any] = {"learning": False, "reliability": _rounded(scores.reliability)}
+        if scores.internet is not None:
+            attributes["internet"] = _rounded(scores.internet)
+        return attributes
+
+
+def _rounded(score: float | None) -> int | None:
+    return None if score is None else round(score)
 
 
 class HealthSensor(GrandstreamEntity, SensorEntity):
