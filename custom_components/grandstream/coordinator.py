@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import logging
@@ -100,7 +100,11 @@ class HealthData:
 
     counters: dict[str, PortCounters] = field(default_factory=dict)
     system: SystemStatus = SystemStatus()
-    errors_per_hour: dict[str, float] = field(default_factory=dict)  # by port, received and sent together
+    # By port. They compare two readings, so ports without a second one are missing.
+    errors_per_hour: dict[str, float] = field(default_factory=dict)  # received and sent together
+    received_errors_per_hour: dict[str, float] = field(default_factory=dict)
+    discards_per_hour: dict[str, float] = field(default_factory=dict)  # received and sent together
+    loads: dict[str, float] = field(default_factory=dict)  # part of the link speed, in the busier direction
     cpu_percent: float | None = None
     memory_percent: float | None = None
 
@@ -117,16 +121,33 @@ def counter_rate(previous: int | None, current: int | None, bits: int, seconds: 
     return delta * 8 / seconds
 
 
-def errors_per_hour(previous: PortCounters, current: PortCounters, seconds: float) -> float | None:
-    """Return the errors per hour between two readings, None if they can't be compared.
+def per_hour(previous: PortCounters, current: PortCounters, names: Iterable[str], seconds: float) -> float | None:
+    """Return how much some counters grew together per hour, None if they can't be compared.
 
     A smaller number means that the counter was reset: four billion errors don't happen between two readings.
     """
-    pairs = [(previous.in_errors, current.in_errors), (previous.out_errors, current.out_errors)]
+    pairs = [(getattr(previous, name), getattr(current, name)) for name in names]
     known = [(old, new) for old, new in pairs if old is not None and new is not None]
     if not known or seconds <= 0 or any(new < old for old, new in known):
         return None
-    return sum(new - old for old, new in known) * 3600 / seconds
+    return float(sum(new - old for old, new in known) * 3600 / seconds)
+
+
+def link_load(previous: PortStatus, current: PortStatus, seconds: float) -> float | None:
+    """Return how much of the link speed was used, None if that is not known.
+
+    Counters with 32 bits can overflow several times between two readings.
+    """
+    if not current.link or not current.speed_mbps or previous.speed_mbps != current.speed_mbps:
+        return None
+    if previous.counter_bits != 64 or current.counter_bits != 64:
+        return None
+    rates = [
+        counter_rate(previous.rx_bytes, current.rx_bytes, 64, seconds),
+        counter_rate(previous.tx_bytes, current.tx_bytes, 64, seconds),
+    ]
+    known = [rate for rate in rates if rate is not None]
+    return max(known) / (current.speed_mbps * 1_000_000) if known else None
 
 
 def cpu_percent(previous: SystemStatus, current: SystemStatus) -> float | None:
@@ -343,7 +364,7 @@ class HealthCoordinator(DataUpdateCoordinator[HealthData]):
         self.data = HealthData()
         self._device = device
         self._backend = backend
-        self._previous: tuple[float, float, HealthData] | None = None  # when, uptime, values
+        self._previous: tuple[float, float, HealthData, GrandstreamData] | None = None  # when, uptime, values, poll
 
     async def _async_update_data(self) -> HealthData:
         """Read the values and compare them with the reading before."""
@@ -358,19 +379,32 @@ class HealthCoordinator(DataUpdateCoordinator[HealthData]):
         counters = await self._read("error counters", self._backend.async_get_counters(ports)) or {}
         system = await self._read("CPU and memory", self._backend.async_get_system()) or SystemStatus()
         data = HealthData(counters=counters, system=system, memory_percent=memory_percent(system))
+        poll = self._device.data
         if self._previous is not None and uptime >= self._previous[1]:
-            then, _, before = self._previous
-            errors = {
-                key: errors_per_hour(before.counters[key], port, now - then)
-                for key, port in counters.items()
-                if key in before.counters
+            then, _, before, old_poll = self._previous
+
+            def grown(*names: str) -> dict[str, float]:
+                rates = {
+                    key: per_hour(before.counters[key], port, names, now - then)
+                    for key, port in counters.items()
+                    if key in before.counters
+                }
+                return {key: value for key, value in rates.items() if value is not None}
+
+            loads = {
+                key: link_load(old_poll.ports[key], poll.ports[key], poll.measured - old_poll.measured)
+                for key in ports
+                if key in old_poll.ports and key in poll.ports
             }
             data = replace(
                 data,
-                errors_per_hour={key: value for key, value in errors.items() if value is not None},
+                errors_per_hour=grown("in_errors", "out_errors"),
+                received_errors_per_hour=grown("in_errors"),
+                discards_per_hour=grown("in_discards", "out_discards"),
+                loads={key: value for key, value in loads.items() if value is not None},
                 cpu_percent=cpu_percent(before.system, system),
             )
-        self._previous = (now, uptime, data)
+        self._previous = (now, uptime, data, poll)
         return data
 
     @staticmethod

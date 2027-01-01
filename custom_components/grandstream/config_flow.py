@@ -19,9 +19,11 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_SCAN_INTERVAL, CONF_URL, CONF_USERNAME, UnitOfTime
 from homeassistant.core import callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
+    EntityWithDeviceFilterSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -44,6 +46,7 @@ from .const import (
     CONF_CHECK_FIRMWARE,
     CONF_COMMUNITY,
     CONF_CONTROLLED_PORTS,
+    CONF_LATENCY_SENSOR,
     CONF_PRIV_KEY,
     CONF_PRIV_PROTOCOL,
     CONF_SIGN_IN,
@@ -57,6 +60,7 @@ from .const import (
     MIN_SCAN_INTERVAL,
 )
 from .coordinator import async_create_backend
+from .entity import async_port_name
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -251,7 +255,7 @@ class GrandstreamConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class GrandstreamOptionsFlow(OptionsFlowWithReload):
-    """Change how often a device is read, its web page, the firmware check, and which ports can be turned off."""
+    """Change how often a device is read, its web page, the firmware check, controlled ports and the latency sensor."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show the options."""
@@ -259,12 +263,16 @@ class GrandstreamOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             url = user_input.get(CONF_URL, "").strip()
             if not url or _is_web_address(url):
-                options = {
+                options: dict[str, Any] = {
                     CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
                     CONF_CHECK_FIRMWARE: user_input[CONF_CHECK_FIRMWARE],
                     CONF_CONTROLLED_PORTS: user_input.get(CONF_CONTROLLED_PORTS, []),
                 }
-                return self.async_create_entry(data={**options, CONF_URL: url} if url else options)
+                if url:
+                    options[CONF_URL] = url
+                if sensor := user_input.get(CONF_LATENCY_SENSOR):
+                    options[CONF_LATENCY_SENSOR] = sensor
+                return self.async_create_entry(data=options)
             errors[CONF_URL] = "invalid_url"
         fields: dict[vol.Marker, Any] = {
             vol.Required(CONF_SCAN_INTERVAL, default=int(DEFAULT_SCAN_INTERVAL.total_seconds())): NumberSelector(
@@ -282,6 +290,14 @@ class GrandstreamOptionsFlow(OptionsFlowWithReload):
             fields[vol.Optional(CONF_CONTROLLED_PORTS)] = SelectSelector(
                 SelectSelectorConfig(options=ports, multiple=True)
             )
+        if self._has_internet():
+            fields[vol.Optional(CONF_LATENCY_SENSOR)] = EntitySelector(
+                EntitySelectorConfig(
+                    filter=EntityWithDeviceFilterSelectorConfig(
+                        domain="sensor", unit_of_measurement=[UnitOfTime.MILLISECONDS, UnitOfTime.SECONDS]
+                    )
+                )
+            )
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
@@ -291,6 +307,12 @@ class GrandstreamOptionsFlow(OptionsFlowWithReload):
             # Home Assistant does not allow web addresses in the translations.
             description_placeholders={"example": "https://192.0.2.1:8443"},
         )
+
+    def _has_internet(self) -> bool:
+        """Return True for a router. A sensor chosen before can be changed even while the router is silent."""
+        entry = self.config_entry
+        loaded = entry.state is ConfigEntryState.LOADED
+        return CONF_LATENCY_SENSOR in entry.options or (loaded and bool(entry.runtime_data.data.uplinks))
 
     async def _async_port_options(self) -> list[SelectOptionDict]:
         """Return the ports to choose from. Chosen ones stay in the list, even while the device is silent."""
@@ -302,14 +324,5 @@ class GrandstreamOptionsFlow(OptionsFlowWithReload):
             except GwnError as err:
                 _LOGGER.debug("Could not read which ports can be controlled: %s", err)
         keys += [key for key in entry.options.get(CONF_CONTROLLED_PORTS, []) if key not in keys]
-        return [SelectOptionDict(value=key, label=self._port_name(key)) for key in keys]
-
-    def _port_name(self, key: str) -> str:
-        """Return the name of a port, after the one the user gave to its link sensor."""
-        registry = er.async_get(self.hass)
-        entity_id = registry.async_get_entity_id(
-            "binary_sensor", DOMAIN, f"{self.config_entry.unique_id}_port_{key}_link"
-        )
-        entity = registry.async_get(entity_id) if entity_id else None
-        name = (entity and entity.original_name) or key
-        return f"{entity.name} ({name})" if entity and entity.name else name
+        mac = entry.unique_id or ""
+        return [SelectOptionDict(value=key, label=async_port_name(self.hass, mac, key)) for key in keys]

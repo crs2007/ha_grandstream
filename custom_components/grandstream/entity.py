@@ -8,7 +8,8 @@ from collections.abc import Callable, Iterable
 import re
 
 from homeassistant.const import CONF_HOST, CONF_URL
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -39,6 +40,16 @@ def port_label(port: PortStatus) -> str:
     if port.number is not None:
         return f"Port {port.number}"
     return re.sub(r"^([a-z]+)(?=\d)", lambda match: f"{match[1].upper()} ", port.key)
+
+
+@callback
+def async_port_name(hass: HomeAssistant, mac: str, key: str) -> str:
+    """Return the name of a port, after the one the user gave to its link sensor. Also works while it is silent."""
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{mac}_port_{key}_link")
+    entity = registry.async_get(entity_id) if entity_id else None
+    name = (entity and entity.original_name) or key
+    return f"{entity.name} ({name})" if entity and entity.name else name
 
 
 def is_sfp(model: str | None, port: PortStatus) -> bool:

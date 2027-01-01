@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Added
 
 - Sensors for CPU load, memory usage and, per port, errors per hour. They are disabled at first, are read every 5 minutes, and exist only if the device reports the values: the GWN7711P has no CPU load or memory usage. The diagnostics list the counters of errors, dropped packets and broadcasts. Tested with recorded and simulated devices only.
+- A health score per device, from 0 to 100, and repairs that explain what is wrong and what to do: a damaged cable, a slow connection between two Grandstream devices, and an overloaded port. The score starts after three days of learning what is normal. For a router, an existing latency sensor can be chosen in the options. The hourly values are stored in Home Assistant only: see [Privacy](README.md#privacy). The limits are starting values. Tested with simulated devices only, not on hardware.
 
 ### Documentation
 

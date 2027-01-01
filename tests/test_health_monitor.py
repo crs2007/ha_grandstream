@@ -1,0 +1,467 @@
+# SPDX-FileCopyrightText: 2027 Sharon (crs2007)
+# SPDX-License-Identifier: MIT
+"""The health monitor: what it remembers, the repairs it shows and the score."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.grandstream.backends import oids
+from custom_components.grandstream.backends.base import GwnConnectionError
+from custom_components.grandstream.const import CONF_LATENCY_SENSOR, DOMAIN
+from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
+from custom_components.grandstream.health import DATA_HEALTH, HealthMonitor
+from custom_components.grandstream.topology import DATA_TOPOLOGY
+
+from .conftest import ENTRY_DATA, MAC, FakeReader, load_walk
+
+OTHER_MAC = "00:00:5e:00:53:02"
+DEFAULT_ROUTE = f"{oids.CIDR_DEFAULT_ROUTE_IF_INDEX}.192.0.2.254"
+UPTIME = f"{oids.HR_SYSTEM_UPTIME}.0"
+ERRORS, DISCARDS, BYTES = oids.IF_IN_ERRORS, oids.IF_IN_DISCARDS, oids.IF_HC_IN_OCTETS
+LINK, SPEED = f"{oids.IF_OPER_STATUS}.2", f"{oids.IF_HIGH_SPEED}.2"
+LEARNED = 73  # hours
+SENSOR = "sensor.example_ping"
+TEXTS = Path(__file__).parents[1] / "custom_components" / "grandstream" / "translations"
+
+
+class Lab:
+    """A router and a switch, whose time and counters only move when a test wants it."""
+
+    def __init__(self, hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+        """Prepare both devices. Each has one port, eth0."""
+        self.hass = hass
+        self.freezer = freezer
+        self.router, self.switch = (FakeReader(load_walk("router_synthetic.snmp")) for _ in range(2))
+        self.switch.values[f"{oids.GS_MAC}.0"] = OTHER_MAC.upper().encode()
+        self.readers = {"192.0.2.1": self.router, "192.0.2.2": self.switch}
+        self.entries: list[MockConfigEntry] = []
+        self.per_hour: dict[str, float] = {}  # how fast counters of the router grow
+        for number, reader in enumerate(self.readers.values(), 1):
+            reader.values |= {f"{ERRORS}.2": 0, f"{DISCARDS}.2": 0, f"{oids.GS_NAME}.0": f"Example {number}".encode()}
+
+    @property
+    def monitor(self) -> HealthMonitor:
+        """Return the monitor of all devices."""
+        return self.hass.data[DATA_HEALTH]
+
+    async def add(self, mac: str = MAC, **options: Any) -> MockConfigEntry:
+        """Set a device up."""
+        number = 1 if mac == MAC else 2
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            title=f"Example {number}",
+            unique_id=mac,
+            data={**ENTRY_DATA, "host": f"192.0.2.{number}"},
+            options=options,
+        )
+        entry.add_to_hass(self.hass)
+        assert await self.hass.config_entries.async_setup(entry.entry_id)
+        await self.hass.async_block_till_done()
+        self.entries.append(entry)
+        return entry
+
+    async def poll(self) -> None:
+        """Read the state of all devices, but not their errors and load."""
+        for entry in self.entries:
+            await entry.runtime_data.async_refresh()
+        await self.hass.async_block_till_done()
+
+    async def step(self, count: int = 1, minutes: int = 5) -> None:
+        """Let time pass, and read everything after each step."""
+        for _ in range(count):
+            for reader in self.readers.values():
+                reader.values[UPTIME] += minutes * 6000  # type: ignore[operator]
+            for oid, rate in self.per_hour.items():
+                self.router.values[oid] += round(rate * minutes / 60)  # type: ignore[operator]
+            self.freezer.tick(minutes * 60)
+            await self.poll()
+            for entry in self.entries:
+                await entry.runtime_data.health.async_refresh()
+        await self.hass.async_block_till_done()
+
+    async def restart(self) -> None:
+        """Restart Home Assistant, as far as the monitor can tell."""
+        await self.monitor._store.async_save(self.monitor._data_to_save())
+        for entry in self.entries:
+            await self.hass.config_entries.async_unload(entry.entry_id)
+        for _, issue_id in list(ir.async_get(self.hass).issues):
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        self.hass.data[DATA_HEALTH] = HealthMonitor(self.hass)
+        await self.monitor.async_load()
+        for entry in self.entries:
+            assert await self.hass.config_entries.async_setup(entry.entry_id)
+        await self.hass.async_block_till_done()
+
+    def cards(self) -> dict[str, ir.IssueEntry]:
+        """Return the repairs by ID. All their texts must be complete, in both languages."""
+        cards = {key: issue for (domain, key), issue in ir.async_get(self.hass).issues.items() if domain == DOMAIN}
+        for issue in cards.values():
+            for language in ("en", "he"):
+                texts = json.loads((TEXTS / f"{language}.json").read_text(encoding="utf-8"))["issues"]
+                for text in texts[issue.translation_key].values():
+                    assert "{" not in text.format(**issue.translation_placeholders or {})
+        return cards
+
+    def score(self) -> tuple[str, dict[str, Any]]:
+        """Return the state and the attributes of the health score of the router."""
+        entity_id = er.async_get(self.hass).async_get_entity_id("sensor", DOMAIN, f"{MAC}_health_score")
+        assert entity_id
+        state = self.hass.states.get(entity_id)
+        assert state
+        return state.state, {key: state.attributes.get(key) for key in ("learning", "reliability", "internet")}
+
+
+@pytest.fixture
+async def lab(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> AsyncGenerator[Lab]:
+    """Replace the network with a router and a switch."""
+    freezer.move_to("2027-01-04 12:00:00+00:00")
+    lab = Lab(hass, freezer)
+    module = "custom_components.grandstream.coordinator"
+    with (
+        patch(f"{module}.PysnmpReader", side_effect=lambda config: lab.readers[config.host]),
+        patch(f"{module}.monotonic", side_effect=lambda: dt_util.utcnow().timestamp()),
+    ):
+        assert await async_setup_component(hass, DOMAIN, {})
+        yield lab
+
+
+def _add_ports(reader: FakeReader, count: int) -> list[str]:
+    """Add copies of eth0 and return the numbers of all ports."""
+    numbers = ["2"]
+    for index in range(20, 20 + count):
+        for oid in [oid for oid in reader.values if oid.startswith("1.3.6.1.2.1.") and oid.endswith(".2")]:
+            if oid.startswith(("1.3.6.1.2.1.2.2.1.", "1.3.6.1.2.1.31.1.1.1.")):
+                reader.values[f"{oid.rpartition('.')[0]}.{index}"] = reader.values[oid]
+        for table in (oids.IF_DESCR, oids.IF_NAME):
+            reader.values[f"{table}.{index}"] = f"eth{index - 19}".encode()
+        reader.values[f"{oids.IF_PHYS_ADDRESS}.{index}"] = bytes.fromhex(f"00005e0053{index:02x}")
+        numbers.append(str(index))
+    return numbers
+
+
+async def _connect(lab: Lab) -> tuple[MockConfigEntry, MockConfigEntry]:
+    """Set up both devices with a slow cable between them."""
+    entries = await lab.add(), await lab.add(OTHER_MAC)
+    lab.hass.data[DATA_TOPOLOGY].async_connect((MAC, "eth0"), (OTHER_MAC, "eth0"))
+    lab.router.values[SPEED] = lab.switch.values[SPEED] = 100
+    return entries
+
+
+async def test_damaged_cable(lab: Lab) -> None:
+    """A repair appears after an hour of errors, follows the names, and closes itself after a good day."""
+    entry = await lab.add()
+    lab.per_hour[f"{ERRORS}.2"] = 120
+    await lab.step(11)
+    assert lab.cards() == {}
+    await lab.step()
+    issue_id = f"bad_cable_{entry.entry_id}_eth0"
+    card = lab.cards()[issue_id]
+    assert (card.translation_key, card.severity, card.is_fixable) == ("bad_cable", ir.IssueSeverity.WARNING, False)
+    assert card.translation_placeholders == {"device": "Example 1", "port": "ETH 0", "errors": "120"}
+    # Home Assistant adds the list of repairs to its diagnostics, and saves the texts of persistent ones.
+    assert MAC not in issue_id
+    assert not card.is_persistent
+
+    registry = dr.async_get(lab.hass)
+    device = registry.async_get_device_by_identifier((DOMAIN, MAC), entry.entry_id)
+    assert device
+    registry.async_update_device(device.id, name_by_user="Hall")
+    lab.per_hour[f"{ERRORS}.2"] = 0
+    await lab.step(287)
+    placeholders = lab.cards()[issue_id].translation_placeholders
+    assert placeholders and placeholders["device"] == "Hall"
+    await lab.step()
+    assert lab.cards() == {}
+    assert list(lab.monitor.findings(MAC)) == []
+
+
+async def test_three_repairs_a_day(lab: Lab) -> None:
+    """Many problems at once don't flood the user. The serious one comes first, and the last one waits a day."""
+    numbers = _add_ports(lab.router, 3)
+    entry = await lab.add()
+    await lab.step()
+    lab.router.values[f"{oids.IF_HIGH_SPEED}.{numbers[-1]}"] = 100
+    lab.per_hour = {f"{ERRORS}.{number}": 120 for number in numbers}
+    await lab.step(12)
+    cards = lab.cards()
+    assert len(cards) == 3
+    card = cards[f"bad_cable_{entry.entry_id}_eth3"]
+    assert (card.translation_key, card.severity) == ("bad_cable_slow", ir.IssueSeverity.ERROR)
+    placeholders = card.translation_placeholders
+    assert placeholders and (placeholders["speed"], placeholders["best"]) == ("100", "1000")
+
+    await lab.step(23, minutes=60)
+    assert len(lab.cards()) == 3
+    await lab.step(minutes=60)
+    assert len(lab.cards()) == 4
+
+
+async def test_restart(lab: Lab) -> None:
+    """Everything is known again after a restart, and the same problem is not a new repair."""
+    await _connect(lab)
+    lab.per_hour[f"{ERRORS}.2"] = 120
+    await lab.step(12)
+    before = lab.cards()
+    assert {card.translation_key for card in before.values()} == {"bad_cable", "slow_backbone"}
+    known = json.loads(json.dumps(lab.monitor._data_to_save()))
+    assert len(known["cards"]) == 2
+
+    await lab.restart()
+    after = lab.cards()
+    assert after.keys() == before.keys()
+    for key, card in after.items():
+        assert card.translation_placeholders == before[key].translation_placeholders
+    assert json.loads(json.dumps(lab.monitor._data_to_save())) == known
+
+
+async def test_saves_once_an_hour(lab: Lab) -> None:
+    """A save that waits is not moved by the next values, or it would never happen."""
+    await lab.add()
+    lab.monitor._data_to_save()  # as if it was just written
+    with patch.object(lab.monitor._store, "async_delay_save") as save:
+        await lab.step(5)
+        assert save.call_count == 1
+        lab.monitor._data_to_save()
+        await lab.step(5)
+        assert save.call_count == 2
+
+
+async def test_likely_connection(lab: Lab) -> None:
+    """A connection that is not certain yet could be wrong, so it gets no repair."""
+    await lab.add()
+    await lab.add(OTHER_MAC)
+    lab.router.values[SPEED] = lab.switch.values[SPEED] = 100
+    topology = lab.hass.data[DATA_TOPOLOGY]
+    with patch.object(topology, "_guess"):
+        topology._likely = {((MAC, "eth0"), (OTHER_MAC, "eth0")): 0.01}
+        await lab.step(6)
+        assert [link.likely for link in topology.links] == [True]
+    assert lab.cards() == {}
+
+
+async def test_slow_cable_between_devices(lab: Lab) -> None:
+    """There is one repair for both ends, and both devices get a lower score."""
+    entry, _ = await _connect(lab)
+    await lab.step(6)
+    assert list(lab.cards()) == [f"slow_backbone_{entry.entry_id}_eth0"]
+    placeholders = lab.cards()[f"slow_backbone_{entry.entry_id}_eth0"].translation_placeholders
+    assert placeholders == {
+        "device": "Example 1",
+        "port": "ETH 0",
+        "other_device": "Example 2",
+        "other_port": "ETH 0",
+        "speed": "100",
+    }
+    assert lab.monitor.scores(MAC).checks["device_links"] == 0
+    assert lab.monitor.scores(OTHER_MAC).checks["device_links"] == 0
+
+
+@pytest.mark.parametrize("first", [0, 1])
+async def test_device_is_removed(lab: Lab, first: int) -> None:
+    """Removing either end of a slow cable closes its repair. Nothing about a removed device stays."""
+    entries = await _connect(lab)
+    macs = (MAC, OTHER_MAC)
+    await lab.step(3)
+    assert len(lab.cards()) == 1
+
+    removed, other = entries[first], entries[1 - first]
+    lab.entries.remove(removed)
+    await lab.hass.config_entries.async_remove(removed.entry_id)
+    await lab.hass.async_block_till_done()
+    assert lab.cards() == {}
+    data = str(lab.monitor._data_to_save())
+    assert macs[first] not in data
+    assert macs[1 - first] in data
+    await lab.step(3)
+    assert lab.cards() == {}
+
+    lab.entries.remove(other)
+    await lab.hass.config_entries.async_remove(other.entry_id)
+    await lab.hass.async_block_till_done()
+    data = lab.monitor._data_to_save()
+    assert [key for key, value in data.items() if value] == ["cards"]
+
+
+async def test_lost_links(lab: Lab) -> None:
+    """Each lost link counts for a day, also between two looks at the errors. Turning a port off is no problem."""
+    await lab.add()
+
+    async def lose_link(enabled: int) -> None:
+        for link, setting in ((2, enabled), (1, 1)):
+            lab.router.values |= {LINK: link, f"{oids.IF_ADMIN_STATUS}.2": setting}
+            await lab.poll()
+
+    for _ in range(6):
+        await lose_link(1)
+    await lose_link(2)
+    await lab.step()
+    assert lab.monitor.summary(MAC)["port:eth0|lost_links"] == {"day": 6}
+    assert lab.monitor.scores(MAC).checks["link_changes"] == pytest.approx(96)
+    await lab.step(24, minutes=60)
+    assert "port:eth0|lost_links" not in lab.monitor.summary(MAC)
+    assert lab.monitor.scores(MAC).checks["link_changes"] == 100
+
+
+async def test_restarts(lab: Lab) -> None:
+    """A restart counts once, although the start time moves a little with every poll."""
+    await lab.add()
+    await lab.step()
+    assert "restarts" not in lab.monitor.summary(MAC)  # it runs for longer than a day
+    for uptime in (6000, 6500, 5500):
+        lab.router.values[UPTIME] = uptime
+        await lab.poll()
+    assert lab.monitor.summary(MAC)["restarts"] == {"day": 1}
+    await lab.step()
+    lab.router.values[UPTIME] = 1000
+    await lab.poll()
+    assert lab.monitor.summary(MAC)["restarts"] == {"day": 2}
+    await lab.step(25, minutes=60)
+    assert "restarts" not in lab.monitor.summary(MAC)
+
+
+async def test_silent_device(lab: Lab) -> None:
+    """While a device is silent, its problems neither end nor get worse. Going silent counts once."""
+    entry = await lab.add()
+    lab.per_hour[f"{ERRORS}.2"] = 120
+    await lab.step(12)
+    before = [finding.to_dict() for _, _, finding in lab.monitor.findings(MAC)]
+    assert len(before) == 1
+
+    lab.router.error = GwnConnectionError("no answer")
+    await lab.step(300)  # longer than it takes to close the repair
+    assert [finding.to_dict() for _, _, finding in lab.monitor.findings(MAC)] == before
+    assert list(lab.cards()) == [f"bad_cable_{entry.entry_id}_eth0"]
+    assert len(lab.monitor._events[f"{MAC}|restarts"]) == 1
+
+    lab.router.error = None
+    lab.per_hour = {}
+    await lab.step(2)
+    assert next(lab.monitor.findings(MAC))[2].good
+
+
+async def test_score(lab: Lab) -> None:
+    """The score starts after three days. Only a router with a known internet port has an internet score."""
+    await lab.add()
+    await lab.step(LEARNED - 2, minutes=60)
+    assert lab.score() == ("unknown", {"learning": True, "reliability": None, "internet": None})
+    await lab.step(minutes=60)
+    assert lab.score() == ("100", {"learning": False, "reliability": 100, "internet": None})
+
+    lab.router.values[DEFAULT_ROUTE] = 2
+    await lab.step()
+    assert lab.score() == ("100", {"learning": False, "reliability": 100, "internet": 100})
+    del lab.router.values[DEFAULT_ROUTE]  # the internet connection is lost, the link is not
+    await lab.step()
+    assert lab.monitor.scores(MAC).checks["internet_link"] == 0
+    assert int(lab.score()[0]) < 80
+
+
+async def test_score_with_serious_problem(lab: Lab) -> None:
+    """A serious problem keeps the score low, however good everything else is. A restart doesn't start over."""
+    await lab.add()
+    await lab.step(LEARNED, minutes=60)
+    lab.router.values[SPEED] = 100
+    lab.per_hour[f"{ERRORS}.2"] = 60
+    await lab.step(11)
+    assert int(lab.score()[0]) > 49
+    await lab.step()
+    state, attributes = lab.score()
+    assert (state, attributes["learning"]) == ("49", False)
+    assert attributes["reliability"] > 49
+    await lab.restart()
+    assert lab.score()[0] == "49"
+
+
+async def test_overloaded_port(lab: Lab) -> None:
+    """A busy port that drops packets is only a problem if it drops more than usual."""
+    entry = await lab.add()
+    busy = 0.8 * 1_000_000_000 / 8 * 3600  # bytes per hour
+    lab.per_hour = {f"{BYTES}.2": busy, f"{DISCARDS}.2": 1200}
+    await lab.step(12)
+    assert lab.cards() == {}  # nobody knows yet what is usual
+    lab.per_hour = {}
+    await lab.step(8 * 24, minutes=60)
+    lab.per_hour = {f"{DISCARDS}.2": 1200}
+    await lab.step(3)
+    assert lab.cards() == {}  # not busy
+    lab.per_hour = {f"{BYTES}.2": busy, f"{DISCARDS}.2": 1200}
+    await lab.step(3)
+    card = lab.cards()[f"congested_port_{entry.entry_id}_eth0"]
+    placeholders = card.translation_placeholders
+    assert placeholders and (placeholders["load"], placeholders["discards"]) == ("80", "1200")
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "expected"),
+    [
+        ("20", "ms", 20),
+        ("0.02", "s", 20),
+        ("unavailable", "ms", None),
+        ("nan", "ms", None),
+        ("-1", "ms", None),
+        ("20", "Mbit/s", None),
+        ("20", None, None),
+        (None, None, None),
+    ],
+)
+async def test_latency_units(lab: Lab, state: str | None, unit: str | None, expected: float | None) -> None:
+    """The chosen sensor can use another unit, and be missing or broken."""
+    lab.router.values[DEFAULT_ROUTE] = 2
+    if state is not None:
+        lab.hass.states.async_set(SENSOR, state, {"unit_of_measurement": unit} if unit else {})
+    await lab.add(**{CONF_LATENCY_SENSOR: SENSOR})
+    await lab.step()
+    values = lab.monitor.summary(MAC).get("latency")
+    assert (values and values["latest"]) == (expected and pytest.approx(expected))
+
+
+async def test_latency(lab: Lab) -> None:
+    """A slow answer is only bad if it is slower than usual."""
+    lab.router.values[DEFAULT_ROUTE] = 2
+    lab.hass.states.async_set(SENSOR, "150", {"unit_of_measurement": "ms"})
+    await lab.add(**{CONF_LATENCY_SENSOR: SENSOR})
+    await lab.step()
+    assert lab.monitor.scores(MAC).checks["latency"] is None
+    await lab.step(4 * 24, minutes=60)
+    assert lab.monitor.scores(MAC).checks["latency"] == 100
+    lab.hass.states.async_set(SENSOR, "300", {"unit_of_measurement": "ms"})
+    await lab.step(minutes=60)
+    assert lab.monitor.scores(MAC).checks["latency"] == 0
+    assert lab.score()[1]["internet"] < 80
+
+
+async def test_diagnostics(lab: Lab) -> None:
+    """The diagnostics tell what was found, but not whose network it is."""
+    lab.router.values[DEFAULT_ROUTE] = 2
+    lab.hass.states.async_set(SENSOR, "20", {"unit_of_measurement": "ms"})
+    entry = await lab.add(**{CONF_LATENCY_SENSOR: SENSOR})
+    await lab.add(OTHER_MAC)
+    lab.hass.data[DATA_TOPOLOGY].async_connect((MAC, "eth0"), (OTHER_MAC, "eth0"))
+    lab.router.values[SPEED] = lab.switch.values[SPEED] = 100
+    await lab.step(3)
+    result = await async_get_config_entry_diagnostics(lab.hass, entry)
+    health = result["health_score"]
+    assert health["learning"] is True
+    assert health["checks"]["device_links"] == 0
+    assert health["values"]["latency"]["latest"] == 20
+    finding = health["findings"][0]
+    assert (finding["rule"], finding["port"], finding["active"]) == ("slow_backbone", "eth0", True)
+    assert finding["hit"] == ["warning", "slow_backbone", {"speed": 100}, {"device": 1, "port": "eth0"}]
+    text = json.dumps(result, default=str)
+    for private in (MAC, OTHER_MAC, SENSOR, "Example 1", "Example 2", "192.0.2."):
+        assert private not in text

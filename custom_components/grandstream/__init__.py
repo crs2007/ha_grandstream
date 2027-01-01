@@ -19,6 +19,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_CHECK_FIRMWARE, CONF_CONTROLLED_PORTS, DOMAIN, FRONTEND_MODULES, FRONTEND_URL
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, async_create_backend
+from .health import DATA_HEALTH, HealthMonitor
 from .topology import DATA_TOPOLOGY, Topology
 from .websocket import async_set_connection, async_subscribe_device, async_subscribe_map
 
@@ -30,6 +31,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Add the cards and device icons to the user interface, if there is one."""
     topology = hass.data[DATA_TOPOLOGY] = Topology(hass)
     await topology.async_load()
+    monitor = hass.data[DATA_HEALTH] = HealthMonitor(hass)
+    await monitor.async_load()
     for command in (async_subscribe_device, async_subscribe_map, async_set_connection):
         websocket_api.async_register_command(hass, command)
     if "frontend" in hass.config.components:
@@ -58,6 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) 
     entry.runtime_data = coordinator
     _async_remove_unwanted_entities(hass, entry)
     _async_compare_traffic(hass, entry)
+    _async_watch_health(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -82,6 +86,18 @@ def _async_compare_traffic(hass: HomeAssistant, entry: GrandstreamConfigEntry) -
     entry.async_on_unload(coordinator.async_add_listener(update))
     entry.async_on_unload(partial(topology.async_pause, mac))
     update()
+
+
+@callback
+def _async_watch_health(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> None:
+    """Let the health monitor see every poll, and judge the device whenever its errors and load were read."""
+    coordinator = entry.runtime_data
+    monitor = hass.data[DATA_HEALTH]
+    mac = coordinator.identity.mac
+    monitor.async_start(coordinator)
+    entry.async_on_unload(partial(monitor.async_stop, mac))
+    entry.async_on_unload(coordinator.async_add_listener(partial(monitor.async_add_poll, mac)))
+    entry.async_on_unload(coordinator.health.async_add_listener(partial(monitor.async_judge, mac)))
 
 
 @callback
@@ -110,6 +126,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: GrandstreamConfigEntry) -> None:
-    """Forget the connections of a device that was removed."""
+    """Forget the connections and the health of a device that was removed."""
     if entry.unique_id and (topology := hass.data.get(DATA_TOPOLOGY)):
         topology.async_forget(entry.unique_id)
+    if entry.unique_id and (monitor := hass.data.get(DATA_HEALTH)):
+        monitor.async_forget(entry.unique_id, entry.entry_id)

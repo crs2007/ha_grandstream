@@ -68,7 +68,11 @@ async def test_setup_and_unload(hass: HomeAssistant, router: FakeReader, entry: 
     assert _state(hass, "sensor", "port_eth0_rx") is None
     registry = er.async_get(hass)
     entities = {entity.unique_id: entity for entity in er.async_entries_for_config_entry(registry, entry.entry_id)}
-    assert set(entities) == {f"{MAC}_{key}" for key in ("online", "uptime", *(f"port_eth0_{k}" for k in PORT_KEYS))}
+    keys = ("online", "uptime", "health_score", *(f"port_eth0_{key}" for key in PORT_KEYS))
+    assert set(entities) == {f"{MAC}_{key}" for key in keys}
+    # Nothing is rated before the integration knows what is normal.
+    score = hass.states.get(entities[f"{MAC}_health_score"].entity_id)
+    assert score and (score.state, score.attributes["learning"]) == ("unknown", True)
     # Ports are listed by name, apart from the diagnostic values of the device.
     link = entities[f"{MAC}_port_eth0_link"]
     assert (link.original_name, link.entity_category) == ("ETH 0", None)
