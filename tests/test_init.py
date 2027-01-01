@@ -452,6 +452,37 @@ async def test_health_fails(
     assert not hass.config_entries.flow.async_progress()
 
 
+@pytest.mark.parametrize("error", [GwnAuthError("noAccess"), GwnConnectionError("no answer")])
+@pytest.mark.parametrize("refused", [oids.GS_AP_RADIO_CHANNEL, oids.GS_AP_CLIENT_MAC, oids.GS_AP_CLIENT_SIGNAL])
+async def test_wifi_values_fail(
+    hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry, refused: str, error: Exception
+) -> None:
+    """If an access point refuses its radios or clients, everything else works."""
+    router.values |= HEALTH | {
+        f"{oids.GS_AP_MAC}.0": b"00:00:5E:00:53:01",
+        f"{oids.GS_AP_RADIO_CHANNEL}.1": 11,
+        f"{oids.GS_AP_CLIENT_MAC}.1": b"00:00:5E:00:54:01",
+        f"{oids.GS_AP_CLIENT_SIGNAL}.1": 40,
+    }
+    await _setup(hass, entry)
+    walk = router.walk
+
+    async def refuse(oid: str) -> dict[str, SnmpValue]:
+        if oid == refused:
+            raise error
+        return await walk(oid)
+
+    with patch.object(router, "walk", refuse):
+        await _read_health(hass, entry, 1300.0)
+    health = entry.runtime_data.health
+    assert health.last_update_success
+    assert health.data.counters
+    assert bool(health.data.radios) is (refused != oids.GS_AP_RADIO_CHANNEL)
+    assert (health.data.clients is None) is (refused != oids.GS_AP_RADIO_CHANNEL)
+    assert _state(hass, "binary_sensor", "online") == "on"
+    assert not hass.config_entries.flow.async_progress()
+
+
 async def test_device_offline(hass: HomeAssistant, router: FakeReader, entry: MockConfigEntry) -> None:
     """Values disappear while the device is silent and come back by themselves."""
     await _setup(hass, entry)

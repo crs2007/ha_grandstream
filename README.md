@@ -110,7 +110,7 @@ CPU load, memory usage and errors are read every 5 minutes, whatever the update 
 
 ## Health
 
-The integration watches every device for signs of a bad cable or an overloaded port, and tells you with a repair under **Settings**. This was tested with simulated devices only. All limits are starting values that were not yet compared with real problems, so please [report](https://github.com/crs2007/ha_grandstream/issues) a repair that is wrong.
+The integration watches every device for signs of a bad cable, an overloaded port or a stuck Wi-Fi client, and tells you with a repair under **Settings**. This was tested with simulated devices only. All limits are starting values that were not yet compared with real problems, so please [report](https://github.com/crs2007/ha_grandstream/issues) a repair that is wrong.
 
 ### Repairs
 
@@ -119,8 +119,11 @@ The integration watches every device for signs of a bad cable or an overloaded p
 | Damaged cable | A port receives 60 or more broken packets per hour, for an hour. It is an error instead of a warning if the link is also slower than within the last week | 24 hours without the problem |
 | Slow connection between two devices | A cable between two of your Grandstream devices runs at less than 1 Gbit/s for 15 minutes. The [network map](#network-map) must be certain of the connection, or you set it by hand | 1 hour |
 | Overloaded port | A port uses more than 70% of its speed and drops more packets than usual at this time of day, for 15 minutes. Needs three days to learn what is usual | 2 hours |
+| Stuck Wi-Fi client | An access point hears a client with a signal below 20 for half an hour, although another of your access points heard the same client at least 15 better within the last week. There is one repair per access point, about its weakest stuck client | 30 minutes. Also after a restart of Home Assistant, which forgets the signals |
 
 Each repair says what was found, why it is a problem and what to do. The integration changes nothing by itself. There are at most three new repairs per day, serious ones first. While a device doesn't answer, its repairs stay as they are.
+
+**Stuck Wi-Fi clients:** the unit of the signal is not known, but higher is better. To protect privacy, the repair doesn't say which client it is. It can be wrong: a phone that was close to another access point and is now in the garden looks stuck, although no access point reaches it well there.
 
 ### Health score
 
@@ -128,6 +131,7 @@ Each device has a **Health score** from 0 (bad) to 100 (good). It is unknown for
 
 - `reliability`: broken packets, lost links, restarts, the speed of cables between your devices, and CPU load and memory usage.
 - `internet`, only for a router that reports its internet port: whether the connection is up, broken and dropped packets on that port, and the latency if you chose a sensor.
+- `wifi`, only for an access point: how many clients have a weak signal, and how often the radios change their channel.
 
 What a device doesn't report is left out of its score. With a serious repair, the score is at most 49.
 
@@ -292,7 +296,8 @@ See [docs/troubleshooting.md](docs/troubleshooting.md).
 
 - The integration talks only to the address you enter. If you turn on **Check for new firmware**, it also loads a public page from `www.grandstream.com`, without sending anything about your devices.
 - Diagnostics leave out the address, community, user, keys, MAC, device name, serial number and the name of the latency sensor.
-- For the [health score](#health), Home Assistant stores on its own disk: hourly values of the last week for each device and port, the times of lost links and restarts of the last day, when each device was first seen, its internet port, and the problems that were found. They are listed under the MAC addresses of your Grandstream devices, contain nothing about single Wi-Fi clients, and are deleted when you remove the device.
+- For the [health score](#health), Home Assistant stores on its own disk: hourly values of the last week for each device and port, the times of lost links, restarts and channel changes of the last day, when each device was first seen, its internet port, and the problems that were found. They are listed under the MAC addresses of your Grandstream devices and are deleted when you remove the device. A repair about a stuck Wi-Fi client is stored with its two signals, but without its address.
+- To find stuck Wi-Fi clients, the integration reads the MAC addresses and signals of all clients of your access points. It keeps them in memory for a week at most. The addresses are never stored, logged, shown, sent anywhere or listed in the diagnostics.
 - SNMP v1 and v2c are unencrypted. Use v3 where the device offers it, and never open SNMP to the internet.
 
 ## Similar projects

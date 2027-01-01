@@ -135,6 +135,9 @@
           },
           "internet": {
             "name": "Internet"
+          },
+          "wifi": {
+            "name": "Wi-Fi"
           }
         }
       },
@@ -202,6 +205,10 @@
     "congested_port": {
       "title": "Overloaded port on {device}, {port}",
       "description": "**What:** This port was at {load}% of its speed and dropped about {discards} packets per hour.\n\n**Why we think so:** That is more than usual at this time of day, and the port is busy. Dropped packets slow down downloads and disturb calls and video.\n\n**What to do:**\n1. Find out what is using the port, such as a backup or a large download, and move it to a quieter time.\n2. If several busy devices share this port, connect some of them elsewhere.\n3. If both ends have a faster port, use that one.\n\nThis card closes itself after 2 hours without this problem."
+    },
+    "sticky_client": {
+      "title": "A Wi-Fi client may be stuck on {device}",
+      "description": "**What:** A client of {device} has a weak signal of {signal}. At {other_device}, the same client had {better} within the last week. Higher is better.\n\n**Why we think so:** This went on for half an hour. Some phones and computers stay with an access point although another one would serve them better. To protect privacy, this card doesn't say which client it is.\n\n**What to do:**\n1. On the web page of {device}, look for the client with the weakest signal.\n2. If it is close to {other_device}, turn its Wi-Fi off and on again.\n3. If it happens again and again, look for the setting Minimum RSSI, which disconnects clients with a weak signal. Grandstream's guide for GDMS describes it, but we have not confirmed where it is in the menu of your device.\n4. If the client is where neither access point reaches well, such as a garden, it isn't stuck: the Wi-Fi has a gap there. Move an access point closer or add one.\n\nThis card closes itself after 30 minutes without this problem."
     }
   },
   "selector": {

@@ -4,8 +4,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
 from math import isfinite
 from typing import Any
 
@@ -22,7 +22,7 @@ from ..const import CONF_LATENCY_SENSOR, DOMAIN, MANUFACTURER
 from ..coordinator import GrandstreamCoordinator
 from ..entity import async_port_name
 from ..topology import DATA_TOPOLOGY, PortId
-from .rules import GIGABIT, RULES, Finding, Network, Port
+from .rules import GIGABIT, RULES, WEAK_SIGNAL, Client, Finding, Network, Port
 from .score import Scores, linear, unusual, worst
 from .stats import KEEP, LEARNING, Baseline, Series
 
@@ -35,6 +35,8 @@ _RESTARTS = (2, 6)  # per day. An update can count twice: the device is silent, 
 _CPU = (70, 100)  # percent
 _MEMORY = (85, 100)  # percent
 _LINK_SPEED = (GIGABIT, 100)  # Mbit/s between two devices
+_WEAK_CLIENTS = (10, 50)  # percent of the Wi-Fi clients
+_CHANNEL_CHANGES = (6, 24)  # of one radio per day
 
 # What may always be added to the usual value.
 _MORE_DISCARDS = 100  # per hour
@@ -43,6 +45,7 @@ _MORE_LATENCY = 20  # ms
 _DAY = 24 * 3600
 _SAVE_DELAY = 3600  # seconds: nothing here is worth more writes
 _MAX_EVENTS = 100  # per day, far beyond the bad limits
+_RECENT = 15 * 60  # seconds: another access point that was silent for longer may be off
 _SAME_START = 60  # seconds: the start time moves a little with every poll
 
 
@@ -53,6 +56,11 @@ class _Device:
     coordinator: GrandstreamCoordinator
     links: dict[str, bool | None] = field(default_factory=dict)  # by port, at the last poll
     silent: bool = False
+    channels: dict[str, int] = field(default_factory=dict)  # by radio, the last ones known
+    # By address, which must never be stored, logged or shown.
+    clients: dict[str, Client] = field(default_factory=dict, repr=False)
+    clients_read: float = 0
+    weak_clients: Series = field(default_factory=Series)  # percent
     scores: Scores = field(default_factory=lambda: Scores({}))
 
 
@@ -71,6 +79,8 @@ class HealthMonitor:
         self._uplinks: dict[str, list[str]] = {}  # the last ports with the internet connection
         self._cards: list[float] = []  # when the last repairs were created
         self._devices: dict[str, _Device] = {}
+        # Signals by Wi-Fi client and access point. In memory only: the addresses of clients are never stored.
+        self._signals: dict[str, dict[str, Series]] = {}
         self._listeners: list[CALLBACK_TYPE] = []
         self._save_waits = False
 
@@ -151,6 +161,7 @@ class HealthMonitor:
         self._devices[mac] = _Device(coordinator)
         self._since[mac] = min(now, self._since.get(mac, now))
         self.async_add_poll(mac)
+        self._add_wifi(mac, now)
         self._show_cards(mac, now)
         self._rate(mac, self._network(now), now)
         self._async_save()
@@ -175,6 +186,7 @@ class HealthMonitor:
         for values in (self._series, self._events):
             for key in [key for key in values if key.startswith(f"{mac}|")]:
                 del values[key]
+        self._keep_signals(lambda other, _: other != mac)
         self._since.pop(mac, None)
         self._uplinks.pop(mac, None)
         self._async_save(1)
@@ -213,6 +225,7 @@ class HealthMonitor:
             return
         device.silent = False
         self._add_values(mac, now)
+        self._add_wifi(mac, now)
         network = self._network(now)
         self._apply_rules(mac, network, now)
         self._show_cards(mac, now)
@@ -249,6 +262,58 @@ class HealthMonitor:
         for key in [key for key in self._events if not self._count(key, now)]:
             del self._events[key]
 
+    def _add_wifi(self, mac: str, now: float) -> None:
+        """Count the channel changes of an access point, and compare its clients with what others heard."""
+        device = self._devices[mac]
+        health = device.coordinator.health.data
+        for radio in health.radios:
+            if radio.channel is None:  # turned off
+                continue
+            if device.channels.get(radio.key, radio.channel) != radio.channel:
+                self._add_event(f"{mac}|radio:{radio.key}|channel_changes", now, now)
+            device.channels[radio.key] = radio.channel
+        if health.clients is None:
+            return
+        signals: dict[str, int] = {}
+        for listed in health.clients:  # twice, if it moved from one radio to the other
+            signals[listed.mac] = max(listed.signal, signals.get(listed.mac, 0))
+        before = device.clients
+        device.clients = {}
+        device.clients_read = now
+        for address, signal in signals.items():
+            self._signals.setdefault(address, {}).setdefault(mac, Series()).add(now, signal)
+            client = self._compare(address, mac, signal, now)
+            if client.should_move:
+                last = before.get(address)
+                client = replace(client, stuck=last.stuck + 1 if last else 1)
+            device.clients[address] = client
+        if signals:
+            weak = sum(signal < WEAK_SIGNAL for signal in signals.values())
+            device.weak_clients.add(now, 100 * weak / len(signals))
+        self._keep_signals(lambda _, series: not series.is_outdated(now))
+
+    def _keep_signals(self, wanted: Callable[[str, Series], bool]) -> None:
+        """Forget the signals at some access points, and clients without any."""
+        self._signals = {
+            address: kept
+            for address, heard in self._signals.items()
+            if (kept := {mac: series for mac, series in heard.items() if wanted(mac, series)})
+        }
+
+    def _compare(self, address: str, mac: str, signal: int, now: float) -> Client:
+        """Return a client of an access point, with the best signal it had at another one that works now."""
+        found = Client(signal)
+        for other, series in self._signals[address].items():
+            device = self._devices.get(other)
+            if other == mac or device is None or now - device.clients_read > _RECENT:
+                continue
+            if (listed := device.clients.get(address)) and listed.signal > signal:
+                return Client(signal)  # it is just moving
+            highest = series.highest(now)
+            if highest is not None and (found.better is None or highest > found.better):
+                found = Client(signal, round(highest), other)
+        return found
+
     def _latency(self, sensor: str) -> float | None:
         """Return the milliseconds that a sensor of the user shows."""
         state = self._hass.states.get(sensor)
@@ -272,11 +337,14 @@ class HealthMonitor:
     def _network(self, now: float) -> Network:
         """Return what the rules look at: all devices that answer, and the connections that are certain."""
         ports = {}
+        clients = {}
         for mac, device in self._devices.items():
             coordinator = device.coordinator
             if not coordinator.last_update_success:
                 continue
             health = coordinator.health.data
+            if health.clients is not None:
+                clients[mac] = list(device.clients.values())
             for key, port in coordinator.data.ports.items():
                 if not port.physical:
                     continue
@@ -298,7 +366,7 @@ class HealthMonitor:
             if not link.likely:
                 one, other = link.ends
                 cables |= {one: other, other: one}
-        return Network(ports, cables)
+        return Network(ports, cables, clients)
 
     def _apply_rules(self, mac: str, network: Network, now: float) -> None:
         for rule, (find, policy) in RULES.items():
@@ -379,6 +447,11 @@ class HealthMonitor:
                     linear(self._latest(f"{mac}|cpu", now), *_CPU),
                     linear(self._latest(f"{mac}|memory", now), *_MEMORY),
                 )
+            ),
+            "client_signal": linear(device.weak_clients.latest(now), *_WEAK_CLIENTS),
+            "channel_changes": worst(
+                linear(self._count(f"{mac}|radio:{key}|channel_changes", now), *_CHANNEL_CHANGES)
+                for key in device.channels
             ),
         }
         if uplinks := self._uplinks.get(mac):

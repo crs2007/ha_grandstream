@@ -11,7 +11,8 @@ from .stats import Baseline
 
 RELIABILITY = {"port_errors": 30, "link_changes": 20, "restarts": 20, "device_links": 15, "load": 15}
 INTERNET = {"internet_link": 40, "latency": 25, "internet_port": 20, "packet_loss": 15}
-OVERALL = {"reliability": 40, "internet": 30}  # Wi-Fi is not rated yet
+WIFI = {"client_signal": 40, "channel_changes": 10}
+OVERALL = {"reliability": 40, "internet": 30, "wifi": 30}
 
 MAX_WHILE_CRITICAL = 49
 
@@ -62,15 +63,21 @@ class Scores:
         return weighted(self.checks, INTERNET)
 
     @property
+    def wifi(self) -> float | None:
+        """Return how well the Wi-Fi works, None for a device that is no access point."""
+        return weighted(self.checks, WIFI)
+
+    @property
     def overall(self) -> float | None:
         """Return one score for everything."""
-        score = weighted({"reliability": self.reliability, "internet": self.internet}, OVERALL)
+        parts = {"reliability": self.reliability, "internet": self.internet, "wifi": self.wifi}
+        score = weighted(parts, OVERALL)
         return score if score is None or not self.critical else min(score, MAX_WHILE_CRITICAL)
 
 
 def combine(devices: Iterable[Scores]) -> Scores:
     """Return the scores of several devices together: each check counts where it is worst."""
     scores = list(devices)
-    keys = (*RELIABILITY, *INTERNET)
+    keys = (*RELIABILITY, *INTERNET, *WIFI)
     checks = {key: worst(device.checks.get(key) for device in scores) for key in keys}
     return Scores(checks, any(device.critical for device in scores))

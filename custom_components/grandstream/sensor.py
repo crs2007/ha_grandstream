@@ -186,7 +186,7 @@ class PortSensor(GrandstreamPortEntity, SensorEntity):
 
 
 class HealthScoreSensor(GrandstreamEntity, SensorEntity):
-    """How well the device, its cables and the internet connection work, from 0 to 100."""
+    """How well the device, its cables, the internet connection and the Wi-Fi work, from 0 to 100."""
 
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_translation_key = "health_score"
@@ -210,7 +210,7 @@ class HealthScoreSensor(GrandstreamEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return what the score consists of. Only a router has an internet score."""
+        """Return what the score consists of. Only a router has an internet score, only an access point a Wi-Fi one."""
         monitor = self.hass.data[DATA_HEALTH]
         mac = self.coordinator.identity.mac
         if monitor.is_learning(mac):
@@ -219,6 +219,8 @@ class HealthScoreSensor(GrandstreamEntity, SensorEntity):
         attributes: dict[str, Any] = {"learning": False, "reliability": _rounded(scores.reliability)}
         if scores.internet is not None:
             attributes["internet"] = _rounded(scores.internet)
+        if scores.wifi is not None:
+            attributes["wifi"] = _rounded(scores.wifi)
         return attributes
 
 

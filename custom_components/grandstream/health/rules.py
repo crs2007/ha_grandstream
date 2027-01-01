@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -14,6 +14,12 @@ from ..topology import PortId
 MAX_ERRORS = 60  # received per hour: a good cable has none
 HIGH_LOAD = 0.7  # part of the link speed
 GIGABIT = 1000  # Mbit/s, which all Grandstream networking devices have
+# Wi-Fi signals in the unit of the access points, which is not known. Higher is better, and it is not dBm.
+WEAK_SIGNAL = 20
+MUCH_BETTER = 15
+STUCK_AFTER = 6  # samples in a row
+
+WIFI = "wifi"  # takes the place of the port in what is found about the Wi-Fi of an access point
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,21 +36,40 @@ class Port:
 
 
 @dataclass(frozen=True, slots=True)
+class Client:
+    """What the rules know about a Wi-Fi client. Not its address, so that nobody can store it by mistake."""
+
+    signal: int
+    better: int | None = None  # the best signal at another access point within the last week
+    where: str | None = None  # the MAC address of that access point
+    stuck: int = 0  # samples in a row in which it should have moved there
+
+    @property
+    def should_move(self) -> bool:
+        """Return True if the signal is weak here and was much better elsewhere.
+
+        A client that was never heard better is at a place without good Wi-Fi: moving would not help.
+        """
+        return self.signal < WEAK_SIGNAL and self.better is not None and self.better >= self.signal + MUCH_BETTER
+
+
+@dataclass(frozen=True, slots=True)
 class Network:
     """The ports of all devices that are loaded, and the certain connections, listed under both ends."""
 
     ports: Mapping[PortId, Port]
     cables: Mapping[PortId, PortId]
+    clients: Mapping[str, Sequence[Client]] = field(default_factory=dict)  # by access point, if it told them now
 
 
 @dataclass(frozen=True, slots=True)
 class Hit:
-    """Something wrong at a port."""
+    """Something wrong at a port, or with the Wi-Fi of an access point."""
 
     severity: Literal["warning", "critical"]
     text: str  # translation key
     evidence: Mapping[str, int] = field(default_factory=dict)  # for the text
-    other: PortId | None = None  # the other end of the cable
+    other: PortId | None = None  # the other end of the cable, or the better access point
 
 
 # Each rule returns the ports of one device that it can judge. A port it leaves out keeps its state.
@@ -101,6 +126,19 @@ def congested_port(network: Network, mac: str) -> Iterator[tuple[str, Hit | None
             yield key, Hit("warning", "congested_port", evidence) if port.many_discards else None
 
 
+def sticky_client(network: Network, mac: str) -> Iterator[tuple[str, Hit | None]]:
+    """Find access points with a client that should use another one. The text is about the weakest."""
+    if (clients := network.clients.get(mac)) is None:
+        return
+    stuck = [client for client in clients if client.stuck >= STUCK_AFTER]
+    client = min(stuck, key=lambda client: client.signal, default=None)
+    if client is None or client.better is None or client.where is None:
+        yield WIFI, None
+        return
+    evidence = {"signal": client.signal, "better": client.better}
+    yield WIFI, Hit("warning", "sticky_client", evidence, (client.where, WIFI))
+
+
 @dataclass(frozen=True, slots=True)
 class Policy:
     """How many samples in a row it takes to believe something. There is one every 5 minutes."""
@@ -113,6 +151,7 @@ RULES: dict[str, tuple[Rule, Policy]] = {
     "bad_cable": (bad_cable, Policy(12, 288)),
     "slow_backbone": (slow_backbone, Policy(3, 12)),
     "congested_port": (congested_port, Policy(3, 24)),
+    "sticky_client": (sticky_client, Policy(1, 6)),  # the samples before are counted for each client
 }
 
 

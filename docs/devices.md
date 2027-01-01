@@ -40,7 +40,7 @@
 
 ## Load, radios and clients
 
-The integration reads CPU, memory and the number of clients, but not the radios and the details of the clients yet. All of this comes from [Grandstream's MIB of January 2026](https://www.grandstream.com/hubfs/MIBs/GWN_SNMP_MIB_2026Jan.zip) and two recordings of each of three GWN7670 (firmware 1.0.29.7), 92 minutes apart, on 2026-12-27. The MIB gives names but no units. "Confirmed" means that the recorded values also fit the name.
+The integration reads CPU, memory, the number of clients, the channels of the radios, and the MAC addresses and signals of the clients. The addresses stay in memory: see [Privacy](../README.md#privacy). All of this comes from [Grandstream's MIB of January 2026](https://www.grandstream.com/hubfs/MIBs/GWN_SNMP_MIB_2026Jan.zip) and two recordings of each of three GWN7670 (firmware 1.0.29.7), 92 minutes apart, on 2026-12-27. The MIB gives names but no units. "Confirmed" means that the recorded values also fit the name.
 
 ### Radios
 
