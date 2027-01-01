@@ -30,7 +30,9 @@ from .backends.base import (
     GwnWriteError,
     PortCounters,
     PortStatus,
+    RadioStatus,
     SystemStatus,
+    WifiClient,
 )
 from .backends.snmp import PysnmpReader, SnmpBackend, SnmpConfig
 from .const import (
@@ -107,6 +109,8 @@ class HealthData:
     loads: dict[str, float] = field(default_factory=dict)  # part of the link speed, in the busier direction
     cpu_percent: float | None = None
     memory_percent: float | None = None
+    radios: list[RadioStatus] = field(default_factory=list)
+    clients: list[WifiClient] | None = None  # None if unknown, or if the device is no access point
 
 
 def counter_rate(previous: int | None, current: int | None, bits: int, seconds: float) -> float | None:
@@ -347,7 +351,7 @@ class GrandstreamCoordinator(DataUpdateCoordinator[GrandstreamData]):
 
 
 class HealthCoordinator(DataUpdateCoordinator[HealthData]):
-    """Reads errors and load of the same device, less often.
+    """Reads errors, load and Wi-Fi signals of the same device, less often.
 
     It never fails: whether the device answers is up to the other coordinator, and not every device has these values.
     """
@@ -378,7 +382,13 @@ class HealthCoordinator(DataUpdateCoordinator[HealthData]):
         ports = [key for key, port in self._device.data.ports.items() if port.physical]
         counters = await self._read("error counters", self._backend.async_get_counters(ports)) or {}
         system = await self._read("CPU and memory", self._backend.async_get_system()) or SystemStatus()
-        data = HealthData(counters=counters, system=system, memory_percent=memory_percent(system))
+        data = HealthData(
+            counters=counters,
+            system=system,
+            memory_percent=memory_percent(system),
+            radios=await self._read("radios", self._backend.async_get_radios()) or [],
+            clients=await self._read("signals of the Wi-Fi clients", self._backend.async_get_client_signals()),
+        )
         poll = self._device.data
         if self._previous is not None and uptime >= self._previous[1]:
             then, _, before, old_poll = self._previous

@@ -35,6 +35,7 @@ UPTIME = f"{oids.HR_SYSTEM_UPTIME}.0"
 ERRORS, DISCARDS, BYTES = oids.IF_IN_ERRORS, oids.IF_IN_DISCARDS, oids.IF_HC_IN_OCTETS
 LINK, SPEED = f"{oids.IF_OPER_STATUS}.2", f"{oids.IF_HIGH_SPEED}.2"
 LEARNED = 73  # hours
+CLIENTS = "00:00:5e:00:54:"  # how the addresses of all Wi-Fi clients begin
 SENSOR = "sensor.example_ping"
 TEXTS = Path(__file__).parents[1] / "custom_components" / "grandstream" / "translations"
 
@@ -443,6 +444,187 @@ async def test_latency(lab: Lab) -> None:
     await lab.step(minutes=60)
     assert lab.monitor.scores(MAC).checks["latency"] == 0
     assert lab.score()[1]["internet"] < 80
+
+
+def _hear(reader: FakeReader, *signals: int) -> None:
+    """Make a device an access point with two radios, and give its clients 1, 2, 3 a signal. 0 is not connected."""
+    for oid in [oid for oid in reader.values if oid.startswith((oids.GS_AP_CLIENT_MAC, oids.GS_AP_CLIENT_SIGNAL))]:
+        del reader.values[oid]
+    reader.values |= {f"{oids.GS_AP_MAC}.0": b"00:00:5E:00:53:99", f"{oids.GS_AP_RADIO_CHANNEL}.2": 36}
+    reader.values.setdefault(f"{oids.GS_AP_RADIO_CHANNEL}.1", 11)
+    clients = [(number, signal) for number, signal in enumerate(signals, 1) if signal]
+    for row, (number, signal) in enumerate(clients, 1):
+        reader.values[f"{oids.GS_AP_CLIENT_MAC}.{row}"] = f"{CLIENTS}{number:02x}".upper().encode()
+        reader.values[f"{oids.GS_AP_CLIENT_SIGNAL}.{row}"] = signal
+
+
+async def _two_access_points(lab: Lab, first: list[int], second: list[int]) -> tuple[MockConfigEntry, MockConfigEntry]:
+    """Set up both devices as access points."""
+    _hear(lab.router, *first)
+    _hear(lab.switch, *second)
+    return await lab.add(), await lab.add(OTHER_MAC)
+
+
+async def test_stuck_client(lab: Lab, caplog: pytest.LogCaptureFixture) -> None:
+    """A client that stays with the wrong access point gets a repair, which doesn't tell whose it is."""
+    caplog.set_level("DEBUG")
+    entry, other = await _two_access_points(lab, [50], [50, 60])
+    await lab.step()
+    _hear(lab.router, 50, 12)
+    _hear(lab.switch, 50)
+    await lab.step(6)  # at the first one, the other access point still lists it
+    assert lab.cards() == {}
+    await lab.step()
+    issue_id = f"sticky_client_{entry.entry_id}_wifi"
+    cards = lab.cards()
+    assert list(cards) == [issue_id]
+    placeholders = cards[issue_id].translation_placeholders
+    assert placeholders and {key: value for key, value in placeholders.items() if "port" not in key} == {
+        "device": "Example 1",
+        "other_device": "Example 2",
+        "signal": "12",
+        "better": "60",
+    }
+
+    async def assert_private() -> None:
+        texts = [str(lab.cards()), json.dumps(lab.monitor._data_to_save()), caplog.text, repr(lab.monitor._devices)]
+        for known in (entry, other):
+            diagnostics = await async_get_config_entry_diagnostics(lab.hass, known)
+            texts.append(json.dumps(diagnostics, default=str))
+        for text in texts:
+            assert CLIENTS not in text.lower()
+
+    assert len(lab.monitor._signals) == 2
+    await assert_private()
+    await lab.restart()
+    assert list(lab.cards()) == [issue_id]
+    await assert_private()
+    await lab.step(5)
+    assert list(lab.cards()) == [issue_id]
+    await lab.step()  # nobody remembers that the client was heard better
+    assert lab.cards() == {}
+
+
+async def test_client_moves(lab: Lab) -> None:
+    """The repair closes itself half an hour after the client went to the better access point."""
+    await _two_access_points(lab, [12], [0])
+    _hear(lab.router)
+    _hear(lab.switch, 60)
+    await lab.step()
+    _hear(lab.router, 12)
+    _hear(lab.switch)
+    await lab.step(7)
+    assert len(lab.cards()) == 1
+    _hear(lab.router)
+    _hear(lab.switch, 60)
+    await lab.step(5)
+    assert len(lab.cards()) == 1
+    await lab.step()
+    assert lab.cards() == {}
+
+
+async def test_weak_client_without_better_place(lab: Lab) -> None:
+    """A client that no access point hears well isn't stuck, nor is one that another one hears better right now."""
+    await _two_access_points(lab, [12, 12], [20, 40])
+    await lab.step(12)
+    assert lab.cards() == {}
+
+
+async def test_better_access_point_is_off(lab: Lab) -> None:
+    """Nobody is told to use an access point that doesn't answer."""
+    await _two_access_points(lab, [0], [60])
+    await lab.step()
+    _hear(lab.router, 12)
+    _hear(lab.switch)
+    lab.switch.error = GwnConnectionError("no answer")
+    await lab.step(12)
+    assert lab.cards() == {}
+    lab.switch.error = None
+    await lab.step(7)
+    assert len(lab.cards()) == 1
+
+
+async def test_clients_are_unknown(lab: Lab) -> None:
+    """While the clients can't be read, the repair neither closes nor gets worse."""
+    entry, _ = await _two_access_points(lab, [0], [60])
+    await lab.step()
+    _hear(lab.router, 12)
+    _hear(lab.switch)
+    await lab.step(7)
+    before = [finding.to_dict() for _, _, finding in lab.monitor.findings(MAC)]
+    with patch.object(entry.runtime_data._backend, "async_get_client_signals", side_effect=GwnConnectionError("no")):
+        await lab.step(12)
+        assert entry.runtime_data.health.last_update_success
+    assert [finding.to_dict() for _, _, finding in lab.monitor.findings(MAC)] == before
+    assert len(lab.cards()) == 1
+
+
+@pytest.mark.parametrize("removed", [0, 1])
+async def test_access_point_is_removed(lab: Lab, removed: int) -> None:
+    """Removing either access point closes the repair and forgets what it heard."""
+    entries = await _two_access_points(lab, [0], [60])
+    await lab.step()
+    _hear(lab.router, 12)
+    _hear(lab.switch)
+    await lab.step(7)
+    assert len(lab.cards()) == 1
+    for index in (removed, 1 - removed):
+        lab.entries.remove(entries[index])
+        await lab.hass.config_entries.async_remove(entries[index].entry_id)
+        await lab.hass.async_block_till_done()
+        assert lab.cards() == {}
+        assert all((MAC, OTHER_MAC)[index] not in heard for heard in lab.monitor._signals.values())
+    assert lab.monitor._signals == {}
+
+
+async def test_clients_are_forgotten(lab: Lab) -> None:
+    """A client that was not heard for a week is forgotten."""
+    _hear(lab.router, 50)
+    await lab.add()
+    _hear(lab.router)
+    await lab.step(7 * 24, minutes=60)
+    assert len(lab.monitor._signals) == 1
+    await lab.step(minutes=60)
+    assert lab.monitor._signals == {}
+
+
+async def test_channel_changes(lab: Lab) -> None:
+    """Each new channel counts for a day. A radio that is turned off and on again has not changed."""
+    _hear(lab.router)
+    await lab.add()
+    channel = f"{oids.GS_AP_RADIO_CHANNEL}.1"
+    for value in (0, 11, 1, 6, 11, 1, 6, 11, 1, 6, 11):
+        lab.router.values[channel] = value
+        await lab.step()
+    assert lab.monitor.summary(MAC)["radio:1|channel_changes"] == {"day": 9}
+    assert "radio:2|channel_changes" not in lab.monitor.summary(MAC)
+    assert lab.monitor.scores(MAC).checks["channel_changes"] == pytest.approx(100 * 15 / 18)
+    await lab.restart()
+    assert lab.monitor.scores(MAC).checks["channel_changes"] == pytest.approx(100 * 15 / 18)
+    await lab.step(25, minutes=60)
+    assert lab.monitor.scores(MAC).checks["channel_changes"] == 100
+
+
+async def test_wifi_score(lab: Lab) -> None:
+    """An access point also gets a Wi-Fi score, which is there right after a restart."""
+    _hear(lab.router, 50, 50, 50, 12)
+    await lab.add()
+    await lab.add(OTHER_MAC)
+    await lab.step(LEARNED, minutes=60)
+    assert lab.monitor.scores(OTHER_MAC).wifi is None
+
+    def wifi() -> int:
+        entity_id = er.async_get(lab.hass).async_get_entity_id("sensor", DOMAIN, f"{MAC}_health_score")
+        state = lab.hass.states.get(entity_id or "")
+        assert state
+        return state.attributes["wifi"]
+
+    # 25% of the clients are weak: 62.5 points of 100, which count four times as much as the channels.
+    assert lab.monitor.scores(MAC).checks["client_signal"] == pytest.approx(62.5)
+    assert wifi() == 70
+    assert int(lab.score()[0]) == round((100 * 40 + 70 * 30) / 70)
+    await lab.restart()
+    assert wifi() == 70
 
 
 async def test_diagnostics(lab: Lab) -> None:

@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from custom_components.grandstream.health.rules import RULES, Finding, Hit, Network, Policy, Port
+from custom_components.grandstream.health.rules import RULES, Client, Finding, Hit, Network, Policy, Port
 from custom_components.grandstream.health.score import MAX_WHILE_CRITICAL, Scores, combine, linear, unusual, weighted
 from custom_components.grandstream.health.stats import KEEP, Baseline, Series
 
@@ -149,6 +149,28 @@ def test_congested_port(port: Port, expected: Hit | None | str) -> None:
     assert _judge("congested_port", port) == expected
 
 
+@pytest.mark.parametrize(
+    ("signal", "better", "expected"),
+    [(19, 34, True), (19, 33, False), (20, 60, False), (5, None, False)],
+)
+def test_should_move(signal: int, better: int | None, expected: bool) -> None:
+    """A weak signal matters only if another access point is much better. Else there is a gap in the Wi-Fi."""
+    assert Client(signal, better, ROUTER).should_move is expected
+
+
+def test_sticky_client() -> None:
+    """There is one result for each access point, about its weakest client that was stuck for long enough."""
+
+    def judge(*clients: Client) -> list[tuple[str, Hit | None]]:
+        return list(RULES["sticky_client"][0](Network({}, {}, {SWITCH: clients}), SWITCH))
+
+    assert list(RULES["sticky_client"][0](Network({}, {}), SWITCH)) == []  # not known now
+    assert judge() == [("wifi", None)]
+    assert judge(Client(5), Client(6, 60, ROUTER, stuck=5)) == [("wifi", None)]
+    hit = Hit("warning", "sticky_client", {"signal": 12, "better": 50}, (ROUTER, "wifi"))
+    assert judge(Client(5), Client(15, 60, ROUTER, stuck=9), Client(12, 50, ROUTER, stuck=6)) == [("wifi", hit)]
+
+
 def test_finding_needs_time() -> None:
     """A finding begins and ends after several samples in a row, also across a restart."""
     policy = Policy(3, 2)
@@ -199,14 +221,18 @@ def test_scores() -> None:
     assert weighted({}, {"a": 1}) is None
     assert weighted({"a": 0, "b": 100, "c": None}, {"a": 30, "b": 70, "c": 900}) == 70
     empty = Scores({})
-    assert (empty.reliability, empty.internet, empty.overall) == (None, None, None)
+    assert (empty.reliability, empty.internet, empty.wifi, empty.overall) == (None, None, None, None)
     checks = {"port_errors": 0.0, "link_changes": 100.0, "restarts": 100.0, "device_links": 100.0, "load": 100.0}
     switch = Scores(checks)
     assert (switch.reliability, switch.internet, switch.overall) == (70, None, 70)
     assert Scores(checks, critical=True).overall == MAX_WHILE_CRITICAL
     router = Scores({"port_errors": 100, "internet_link": 0})
     assert router.overall == pytest.approx(100 * 40 / 70)
-    network = combine([switch, router])
-    assert (network.reliability, network.internet, network.critical) == (70, 0, False)
+    access_point = Scores({"port_errors": 100, "client_signal": 50, "channel_changes": 100})
+    assert access_point.wifi == 60
+    assert access_point.overall == pytest.approx((100 * 40 + 60 * 30) / 70)
+    network = combine([switch, router, access_point])
+    assert (network.reliability, network.internet, network.wifi, network.critical) == (70, 0, 60, False)
+    assert network.overall == pytest.approx((70 * 40 + 0 * 30 + 60 * 30) / 100)
     assert combine([switch, Scores({}, critical=True)]).critical
     assert combine([]).overall is None

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -19,7 +20,9 @@ from custom_components.grandstream.backends.base import (
     GwnWriteError,
     PortCounters,
     PortStatus,
+    RadioStatus,
     SystemStatus,
+    WifiClient,
 )
 from custom_components.grandstream.backends.snmp import SnmpBackend, SnmpValue, format_mac, text
 from custom_components.grandstream.coordinator import counter_rate, cpu_percent, link_load, memory_percent, per_hour
@@ -398,6 +401,70 @@ async def test_wifi_clients() -> None:
     reader.error = GwnConnectionError("no answer")
     with pytest.raises(GwnConnectionError):
         await backend.async_get_wifi_clients()
+
+
+def _access_point(*signals: int) -> FakeReader:
+    """Return an access point with two radios and a client for each signal."""
+    values: dict[str, SnmpValue] = {
+        f"{oids.GS_AP_MAC}.0": b"00:00:5E:00:53:02",
+        f"{oids.GS_AP_RADIO_CHANNEL}.1": 11,
+        f"{oids.GS_AP_RADIO_CHANNEL}.2": 36,
+    }
+    for row, signal in enumerate(signals, 1):
+        values[f"{oids.GS_AP_CLIENT_MAC}.{row}"] = f"00:00:5E:00:54:{row:02X}".encode()
+        values[f"{oids.GS_AP_CLIENT_SIGNAL}.{row}"] = signal
+    return FakeReader(values)
+
+
+async def test_radios() -> None:
+    """Only access points have radios. A radio that is turned off has no channel."""
+    backend, _ = await _backend()
+    assert await backend.async_get_radios() == []
+    reader = _access_point()
+    backend = SnmpBackend(reader)
+    assert await backend.async_get_radios() == [RadioStatus("1", 11), RadioStatus("2", 36)]
+    reader.values[f"{oids.GS_AP_RADIO_CHANNEL}.2"] = 0
+    assert await backend.async_get_radios() == [RadioStatus("1", 11), RadioStatus("2", None)]
+
+
+async def test_client_signals() -> None:
+    """Signals are read with the addresses they belong to. A signal in another unit is left out."""
+    backend, _ = await _backend()
+    assert await backend.async_get_client_signals() is None
+    assert await SnmpBackend(_access_point()).async_get_client_signals() == []
+
+    reader = _access_point(14, 0, -70, 67)
+    reader.values |= {f"{oids.GS_AP_CLIENT_MAC}.5": b"", f"{oids.GS_AP_CLIENT_SIGNAL}.5": 30}
+    clients = await SnmpBackend(reader).async_get_client_signals()
+    assert clients == [WifiClient("00:00:5e:00:54:01", 14), WifiClient("00:00:5e:00:54:04", 67)]
+    assert "00:00:5e" not in repr(clients)
+
+
+async def test_client_leaves_while_reading() -> None:
+    """The signal of one client is never taken for the one of another."""
+    reader = _access_point(14, 40, 67)
+    walk = reader.walk
+
+    async def leave(oid: str) -> dict[str, SnmpValue]:
+        if oid == oids.GS_AP_CLIENT_SIGNAL:  # the second client is gone, and the third one takes its row
+            for column in (oids.GS_AP_CLIENT_MAC, oids.GS_AP_CLIENT_SIGNAL):
+                reader.values[f"{column}.2"] = reader.values.pop(f"{column}.3")
+        return await walk(oid)
+
+    with patch.object(reader, "walk", leave):
+        clients = await SnmpBackend(reader).async_get_client_signals()
+    assert clients == [WifiClient("00:00:5e:00:54:01", 14)]
+
+
+async def test_wifi_requests() -> None:
+    """Every row costs requests, so only what is needed is read."""
+    reader = _access_point(*range(20, 37))
+    backend = SnmpBackend(reader)
+    await backend.async_get_wifi_clients()
+    reader.requests = 0
+    await backend.async_get_radios()
+    assert len(await backend.async_get_client_signals() or []) == 17
+    assert reader.requests == 3 + 3 * 18
 
 
 COUNTERS = {

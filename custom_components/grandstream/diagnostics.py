@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -41,6 +41,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Grandst
         for mac, _ in link.ends:
             numbers.setdefault(mac, len(numbers))
     monitor = hass.data[DATA_HEALTH]
+    health = coordinator.health.data
     findings = []
     for rule, port, finding in monitor.findings(coordinator.identity.mac):
         found = finding.to_dict()
@@ -59,7 +60,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Grandst
         # Interface names (eth0, br-lan) are kept: they are needed and not personal.
         "ports": [asdict(port) for port in coordinator.data.ports.values()],
         "wifi_clients": coordinator.data.wifi_clients,
-        "health": asdict(coordinator.health.data),
+        # Signals only, in an order that says nothing about whose they are.
+        "health": asdict(replace(health, clients=None))
+        | {"clients": None if health.clients is None else sorted(client.signal for client in health.clients)},
         "health_score": {
             "learning": monitor.is_learning(coordinator.identity.mac),
             "checks": dict(monitor.scores(coordinator.identity.mac).checks),
