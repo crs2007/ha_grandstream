@@ -42,23 +42,31 @@ class FakeReader:
         self.closed = 0
         self.writes: list[tuple[str, int]] = []
         self.gets: list[str] = []
+        self.requests = 0  # of all kinds of reading
         self.refuses = False
         self.forgets = False
         self.silent = False
 
     async def walk(self, oid: str) -> dict[str, SnmpValue]:
         """Return everything below oid."""
+        found = self._below(oid)
+        self.requests += len(found) + 1  # the last answer is outside
+        return found
+
+    def _below(self, oid: str) -> dict[str, SnmpValue]:
         if self.error:
             raise self.error
         return {key[len(oid) + 1 :]: value for key, value in self.values.items() if key.startswith(f"{oid}.")}
 
     async def scalar(self, oid: str) -> SnmpValue | None:
         """Return the first value below oid."""
-        return next(iter((await self.walk(oid)).values()), None)
+        self.requests += 1
+        return next(iter(self._below(oid).values()), None)
 
     async def get(self, oid: str) -> SnmpValue | None:
         """Return the value of one object."""
         self.gets.append(oid)
+        self.requests += 1
         if self.error:
             raise self.error
         return self.values.get(oid)

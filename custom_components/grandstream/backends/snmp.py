@@ -48,7 +48,9 @@ from .base import (
     GwnWriteError,
     PortCounters,
     PortStatus,
+    RadioStatus,
     SystemStatus,
+    WifiClient,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -506,9 +508,40 @@ class SnmpBackend(GwnBackend):
 
     async def async_get_wifi_clients(self) -> int | None:
         """Count the clients of an access point."""
+        return len(await self._reader.walk(oids.GS_AP_CLIENTS)) if await self._has_wifi() else None
+
+    async def _has_wifi(self) -> bool:
+        """Return True for an access point. Asks the device only once."""
         if self._is_access_point is None:
             self._is_access_point = await self._reader.scalar(oids.GS_AP_MAC) is not None
-        return len(await self._reader.walk(oids.GS_AP_CLIENTS)) if self._is_access_point else None
+        return self._is_access_point
+
+    async def async_get_radios(self) -> list[RadioStatus]:
+        """Read the channels of an access point."""
+        if not await self._has_wifi():
+            return []
+        channels = await self._reader.walk(oids.GS_AP_RADIO_CHANNEL)
+        return [RadioStatus(row, _number(channel) or None) for row, channel in channels.items()]
+
+    async def async_get_client_signals(self) -> list[WifiClient] | None:
+        """Read how well an access point hears its clients.
+
+        When a client leaves, the others can move to another row between two requests. So the addresses are
+        read again after the signals, and a row counts only if it belongs to the same client both times.
+        """
+        if not await self._has_wifi():
+            return None
+        before = await self._reader.walk(oids.GS_AP_CLIENT_MAC)
+        signals = await self._reader.walk(oids.GS_AP_CLIENT_SIGNAL)
+        after = await self._reader.walk(oids.GS_AP_CLIENT_MAC)
+        return [
+            WifiClient(mac, signal)
+            for row, raw in before.items()
+            if (mac := format_mac(raw))
+            and mac == format_mac(after.get(row))
+            # Zero or less would be another unit than on the recorded devices, such as dBm.
+            and (signal := _number(signals.get(row)) or 0) > 0
+        ]
 
     async def async_set_port_enabled(self, key: str, enabled: bool) -> None:
         """Turn a port on or off."""

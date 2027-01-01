@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 class GwnError(Exception):
@@ -84,6 +84,22 @@ class SystemStatus:
 
 
 @dataclass(frozen=True, slots=True)
+class RadioStatus:
+    """One radio of an access point."""
+
+    key: str
+    channel: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WifiClient:
+    """A client of an access point. Its address stays in memory: never store, log or show it."""
+
+    mac: str = field(repr=False)
+    signal: int  # higher is better. The unit is not known, but it is not dBm.
+
+
+@dataclass(frozen=True, slots=True)
 class DeviceStatus:
     """One poll of a device."""
 
@@ -125,6 +141,14 @@ class GwnBackend(ABC):
     @abstractmethod
     async def async_get_wifi_clients(self) -> int | None:
         """Return the number of connected Wi-Fi clients, or None if the device is no access point."""
+
+    @abstractmethod
+    async def async_get_radios(self) -> list[RadioStatus]:
+        """Return the radios of an access point. Other devices have none."""
+
+    @abstractmethod
+    async def async_get_client_signals(self) -> list[WifiClient] | None:
+        """Return the clients whose signal is known, or None if the device is no access point."""
 
     @abstractmethod
     async def async_set_port_enabled(self, key: str, enabled: bool) -> None:
