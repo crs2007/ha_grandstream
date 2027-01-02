@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator
 import json
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
@@ -18,7 +18,8 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
+from pytest_homeassistant_custom_component.typing import MockHAClientWebSocket, WebSocketGenerator
 
 from custom_components.grandstream.backends import oids
 from custom_components.grandstream.backends.base import GwnConnectionError
@@ -26,6 +27,7 @@ from custom_components.grandstream.const import CONF_LATENCY_SENSOR, DOMAIN
 from custom_components.grandstream.diagnostics import async_get_config_entry_diagnostics
 from custom_components.grandstream.health import DATA_HEALTH, HealthMonitor
 from custom_components.grandstream.topology import DATA_TOPOLOGY
+from custom_components.grandstream.websocket import _async_describe_ports, async_subscribe_health
 
 from .conftest import ENTRY_DATA, MAC, FakeReader, load_walk
 
@@ -625,6 +627,154 @@ async def test_wifi_score(lab: Lab) -> None:
     assert int(lab.score()[0]) == round((100 * 40 + 70 * 30) / 70)
     await lab.restart()
     assert wifi() == 70
+
+
+async def _latest(client: MockHAClientWebSocket) -> dict[str, Any] | None:
+    """Return the last state that was sent, None if there was nothing new."""
+    await client.send_json_auto_id({"type": "ping"})
+    latest = None
+    while (message := await client.receive_json())["type"] != "pong":
+        latest = message["event"]
+    return latest
+
+
+async def _watch(client: MockHAClientWebSocket) -> dict[str, Any]:
+    """Open a health card and return what it shows first."""
+    await client.send_json_auto_id({"type": "grandstream/subscribe_health"})
+    assert (await client.receive_json())["success"]
+    state = await _latest(client)
+    assert state
+    return state
+
+
+class Card:
+    """A health card without a real connection, which would expire when a test lets hours pass."""
+
+    def __init__(self, lab: Lab, user: MockUser) -> None:
+        """Open the card."""
+        self._sent: list[dict[str, Any]] = []
+        connection = MagicMock(user=user, subscriptions={})
+        connection.send_event.side_effect = lambda _, state: self._sent.append(state)
+        async_subscribe_health(lab.hass, connection, {"id": 1, "type": "grandstream/subscribe_health"})
+
+    def latest(self) -> dict[str, Any] | None:
+        """Return the last state that was sent, None if there was nothing new."""
+        latest = self._sent[-1] if self._sent else None
+        self._sent.clear()
+        return latest
+
+
+def _device_id(lab: Lab, entry: MockConfigEntry) -> str:
+    device = dr.async_get(lab.hass).async_get_device_by_identifier((DOMAIN, entry.unique_id or ""), entry.entry_id)
+    assert device
+    return device.id
+
+
+async def test_card(lab: Lab, hass_admin_user: MockUser) -> None:
+    """The health card gets the days of learning, then scores with their reasons, and is told only what is new."""
+    lab.router.values[DEFAULT_ROUTE] = 2
+    entry, other = await _connect(lab)
+    ids = _device_id(lab, entry), _device_id(lab, other)
+    card = Card(lab, hass_admin_user)
+    assert card.latest() == {
+        "devices": [{"device_id": device_id, "online": True, "learning": 1, "channels": []} for device_id in ids],
+        "learning_days": 3,
+        "score": None,
+        "parts": {},
+        "latency": False,
+        "findings": [],
+        "history": [],
+    }
+    await lab.poll()
+    assert card.latest() is None
+
+    await lab.step(3)
+    state = card.latest()
+    assert state
+    finding = {
+        "id": f"slow_backbone {ids[0]} eth0",
+        "severity": "warning",
+        "text": "slow_backbone",
+        "evidence": {"speed": 100},
+        "device_id": ids[0],
+        "port": "ETH 0",
+        "other": {"device_id": ids[1], "port": "ETH 0"},
+    }
+    assert state["findings"] == [finding]
+    assert lab.monitor.affected_ports() == {(MAC, "eth0"), (OTHER_MAC, "eth0")}
+    for entry in lab.entries:
+        ports = _async_describe_ports(lab.hass, entry)
+        assert [port["problem"] for port in ports] == [True]
+
+    await lab.step(24, minutes=60)
+    assert [lab.monitor.learning_day(mac) for mac in (MAC, OTHER_MAC)] == [2, 2]
+    await lab.step(LEARNED - 24, minutes=60)
+    state = card.latest()
+    assert state
+    assert [device["learning"] for device in state["devices"]] == [None, None]
+    reliability = state["parts"]["reliability"]
+    assert {"check": "device_links", "score": 0, "device_id": ids[0]} in reliability["checks"]
+    assert state["parts"]["internet"]["score"] == 100
+    assert "wifi" not in state["parts"]
+    assert state["score"] == round((reliability["score"] * 40 + 100 * 30) / 70)
+    assert state["history"][-1][1] == state["score"]
+    history = [(start, round(score, 3)) for start, score in lab.monitor.history()]
+    await lab.restart()
+    assert lab.monitor.history() == history
+
+
+async def test_card_offline(lab: Lab, hass_ws_client: WebSocketGenerator) -> None:
+    """The card is told at once that a device no longer answers, and forgets a removed one."""
+    entry = await lab.add()
+    other = await lab.add(OTHER_MAC)
+    client = await hass_ws_client(lab.hass)
+    await _watch(client)
+    lab.router.error = GwnConnectionError("no answer")
+    await lab.poll()
+    state = await _latest(client)
+    assert state and [device["online"] for device in state["devices"]] == [False, True]
+    await lab.hass.config_entries.async_remove(entry.entry_id)
+    await lab.hass.async_block_till_done()
+    state = await _latest(client)
+    assert state and [device["device_id"] for device in state["devices"]] == [_device_id(lab, other)]
+
+    await client.send_json_auto_id({"type": "unsubscribe_events", "subscription": 1})
+    assert (await client.receive_json())["success"]
+    await lab.hass.config_entries.async_remove(other.entry_id)
+    await lab.hass.async_block_till_done()
+    assert await _latest(client) is None
+    assert lab.monitor.history() == []
+
+
+async def test_card_wifi(lab: Lab, hass_admin_user: MockUser) -> None:
+    """The card gets the channels and a stuck client, but not its address."""
+    entry, other = await _two_access_points(lab, [50], [50, 60])
+    await lab.step()
+    _hear(lab.router, 50, 12)
+    _hear(lab.switch, 50)
+    await lab.step(7)
+    state = Card(lab, hass_admin_user).latest()
+    assert state
+    assert state["devices"][0]["channels"] == [{"radio": "1", "channel": 11}, {"radio": "2", "channel": 36}]
+    (finding,) = state["findings"]
+    assert (finding["text"], finding["device_id"], finding["port"]) == ("sticky_client", _device_id(lab, entry), None)
+    assert finding["other"] == {"device_id": _device_id(lab, other), "port": None}
+    assert lab.monitor.affected_ports() == set()
+    for private in (CLIENTS, MAC, OTHER_MAC):
+        assert private not in json.dumps(state).lower()
+
+
+async def test_card_permission(lab: Lab, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser) -> None:
+    """A user learns nothing about other devices: not their problems, and no history that includes them."""
+    entry, other = await _connect(lab)
+    await lab.step(3)
+    online = er.async_get(lab.hass).async_get_entity_id("binary_sensor", DOMAIN, f"{MAC}_online")
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({"entities": {"entity_ids": {online: {"read": True}}}})
+    state = await _watch(await hass_ws_client(lab.hass))
+    assert [device["device_id"] for device in state["devices"]] == [_device_id(lab, entry)]
+    assert (state["findings"], state["history"]) == ([], None)
+    assert _device_id(lab, other) not in str(state)
 
 
 async def test_diagnostics(lab: Lab) -> None:

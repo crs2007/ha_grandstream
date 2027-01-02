@@ -283,7 +283,7 @@ async def test_frontend_modules(
     assert await async_setup_component(hass, DOMAIN, {})
     urls = hass.data[DATA_EXTRA_MODULE_URL].urls
     folders, names = zip(*(url.rsplit("/", 1) for url in urls), strict=True)
-    assert sorted(names) == ["cards.js", "device-icons.js", "map.js"]
+    assert sorted(names) == ["cards.js", "device-icons.js", "health.js", "map.js"]
     assert len(set(folders)) == 1  # the files import each other
 
     client = await hass_client_no_auth()

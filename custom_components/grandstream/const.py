@@ -9,7 +9,7 @@ DOMAIN: Final = "grandstream"
 MANUFACTURER: Final = "Grandstream"
 FIRMWARE_URL: Final = "https://www.grandstream.com/support/firmware"
 FRONTEND_URL: Final = "/grandstream"
-FRONTEND_MODULES: Final = ("device-icons.js", "cards.js", "map.js")
+FRONTEND_MODULES: Final = ("device-icons.js", "cards.js", "map.js", "health.js")
 
 CONF_AUTH_KEY: Final = "auth_key"
 CONF_AUTH_PROTOCOL: Final = "auth_protocol"

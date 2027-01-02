@@ -81,6 +81,10 @@ class Series:
         """Return True if there was no value for a week."""
         return not self._hours or time // 3600 - self._hours[-1].hour > KEEP
 
+    def means(self, time: float) -> list[tuple[int, float]]:
+        """Return the averages of the last week, each with the time at which its hour began."""
+        return [(row.hour * 3600, row.mean) for row in self._hours if time // 3600 - row.hour <= KEEP]
+
     def rows(self) -> list[list[Any]]:
         """Return what is saved."""
         return [[row.hour, row.count, round(row.mean, 3), round(row.highest, 3)] for row in self._hours]

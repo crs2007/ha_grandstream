@@ -91,6 +91,7 @@ async def test_state_and_updates(
         "tx": None,
         "entity": link,
         "switch": None,
+        "problem": False,
     }
     assert state["ports"] == [port]
 

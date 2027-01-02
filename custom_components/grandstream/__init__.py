@@ -21,7 +21,7 @@ from .const import CONF_CHECK_FIRMWARE, CONF_CONTROLLED_PORTS, DOMAIN, FRONTEND_
 from .coordinator import GrandstreamConfigEntry, GrandstreamCoordinator, async_create_backend
 from .health import DATA_HEALTH, HealthMonitor
 from .topology import DATA_TOPOLOGY, Topology
-from .websocket import async_set_connection, async_subscribe_device, async_subscribe_map
+from .websocket import async_set_connection, async_subscribe_device, async_subscribe_health, async_subscribe_map
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH, Platform.UPDATE]
@@ -33,7 +33,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await topology.async_load()
     monitor = hass.data[DATA_HEALTH] = HealthMonitor(hass)
     await monitor.async_load()
-    for command in (async_subscribe_device, async_subscribe_map, async_set_connection):
+    for command in (async_subscribe_device, async_subscribe_map, async_subscribe_health, async_set_connection):
         websocket_api.async_register_command(hass, command)
     if "frontend" in hass.config.components:
         # Browsers keep files by address. It changes with the files, even if the version stays the same.

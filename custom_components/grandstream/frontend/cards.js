@@ -4,7 +4,7 @@
 // Dashboard cards for routers, switches and access points. All follow one template, described in
 // docs/card-design.md: picture, name, status, panel with the ports, note and actions. The data comes
 // from the integration itself (websocket.py), because most entities of a port are turned off by default.
-// The network map (map.js) uses the same texts, colors and base class.
+// The network map (map.js) and the network health (health.js) use the same texts, colors and base class.
 //
 // Names come from the devices: always add them as text, never as HTML.
 
@@ -110,6 +110,55 @@ const TEXTS = {
     title: "Title",
     hide_unnamed: "Hide unknown devices",
     hideHelp: "Shows only Grandstream devices and ports that you gave a name.",
+    problem: "Problem found",
+    legendProblem: "Triangle: a problem was found, see the network health card.",
+    health: "Grandstream network health",
+    healthDescription: "How well the network works, what is wrong and what to do about it.",
+    healthTitle: "Network health",
+    good: "Good",
+    fair: "Fair",
+    poor: "Poor",
+    learning: "Learning (day {day} of {days})",
+    learningHelp: "The score starts once it is known what is normal in this network.",
+    learningOne: "{names} is still learning what is normal and does not count yet.",
+    learningSome: "{count} devices are still learning what is normal and do not count yet.",
+    scoreUnknown: "No score",
+    problemsOne: "1 problem",
+    problems: "{count} problems",
+    week: "Last 7 days",
+    weekFacts: "Average {average}. Lowest {lowest}, {time}.",
+    weekEmpty: "There is no score of the last 7 days yet.",
+    noAnswer: "No answer from {names}",
+    allFine: "Everything looks fine",
+    noneYet: "No problem found so far",
+    noneFound: "No specific problem found. Tap a part with a low score to see why.",
+    problemAt: "Problem on {place}",
+    more: "{count} more",
+    less: "Show less",
+    reliability: "Reliability",
+    wifi: "Wi-Fi",
+    worstAt: "lowest: {device}",
+    port_errors: "Broken packets",
+    link_changes: "Lost links",
+    restarts: "Restarts",
+    device_links: "Cables between devices",
+    load: "Processor and memory",
+    internet_link: "Connection",
+    latency: "Latency",
+    internet_port: "Internet port",
+    packet_loss: "Packet loss",
+    client_signal: "Signal of the clients",
+    channel_changes: "Channel changes",
+    latencyMissing: "* Without latency. To include it, choose a latency sensor in the options of the router.",
+    channels: "Wi-Fi channels",
+    channel: "channel {channel}",
+    radio: "Radio {radio}",
+    overlap: "Overlap",
+    noOverlap: "No overlap",
+    overlapsWith: "overlaps with {names}",
+    overlapHelp: "Access points that overlap slow each other down if they hear each other. This does not change the score.",
+    overlapChannels: "At 2.4 GHz, only channels that are at least 5 apart don't overlap, such as 1, 6 and 11.",
+    overlapWidth: "At 5 GHz, only the same channel is compared, because the devices don't report the channel width.",
   },
   he: {
     router: "נתב Grandstream",
@@ -204,6 +253,55 @@ const TEXTS = {
     title: "כותרת",
     hide_unnamed: "הסתרת התקנים לא מוכרים",
     hideHelp: "מציג רק התקני Grandstream ופורטים שנתת להם שם.",
+    problem: "נמצאה בעיה",
+    legendProblem: "משולש: נמצאה בעיה, הפרטים בכרטיס תקינות הרשת.",
+    health: "תקינות הרשת של Grandstream",
+    healthDescription: "כמה טוב הרשת עובדת, מה לא תקין ומה לעשות.",
+    healthTitle: "תקינות הרשת",
+    good: "טוב",
+    fair: "בינוני",
+    poor: "חלש",
+    learning: "בלמידה (יום {day} מתוך {days})",
+    learningHelp: "הציון יופיע כשיהיה ידוע מה רגיל ברשת הזו.",
+    learningOne: "{names} עדיין בלמידה של מה שרגיל, ולא נכלל בציון בינתיים.",
+    learningSome: "{count} התקנים עדיין בלמידה של מה שרגיל, ולא נכללים בציון בינתיים.",
+    scoreUnknown: "אין ציון",
+    problemsOne: "בעיה אחת",
+    problems: "{count} בעיות",
+    week: "7 הימים האחרונים",
+    weekFacts: "ממוצע {average}. הנמוך ביותר {lowest}, {time}.",
+    weekEmpty: "עדיין אין ציון מ־7 הימים האחרונים.",
+    noAnswer: "אין מענה מ־{names}",
+    allFine: "הכול נראה תקין",
+    noneYet: "לא נמצאה בעיה עד עכשיו",
+    noneFound: "לא נמצאה בעיה מסוימת. לחיצה על חלק עם ציון נמוך מציגה את הסיבה.",
+    problemAt: "בעיה ב־{place}",
+    more: "עוד {count}",
+    less: "להציג פחות",
+    reliability: "אמינות",
+    wifi: "Wi-Fi",
+    worstAt: "הנמוך ביותר: {device}",
+    port_errors: "חבילות פגומות",
+    link_changes: "ניתוקים בפורטים",
+    restarts: "הפעלות מחדש",
+    device_links: "כבלים בין התקנים",
+    load: "מעבד וזיכרון",
+    internet_link: "חיבור",
+    latency: "זמן תגובה",
+    internet_port: "פורט האינטרנט",
+    packet_loss: "אובדן חבילות",
+    client_signal: "האות של הלקוחות",
+    channel_changes: "החלפות ערוץ",
+    latencyMissing: "* ללא זמן תגובה. כדי לכלול אותו, יש לבחור חיישן זמן תגובה באפשרויות של הנתב.",
+    channels: "ערוצי Wi-Fi",
+    channel: "ערוץ {channel}",
+    radio: "משדר {radio}",
+    overlap: "יש חפיפה",
+    noOverlap: "אין חפיפה",
+    overlapsWith: "חופף עם {names}",
+    overlapHelp: "נקודות גישה חופפות מאטות זו את זו אם הן קולטות זו את זו. זה לא משנה את הציון.",
+    overlapChannels: "ב־\u20662.4 GHz\u2069, רק ערוצים במרחק 5 לפחות לא חופפים, לדוגמה 1, 6 ו־11.",
+    overlapWidth: "ב־\u20665 GHz\u2069 נבדק רק אם הערוץ זהה, כי ההתקנים לא מדווחים על רוחב הערוץ.",
   },
 };
 
@@ -281,7 +379,7 @@ export const DOWN = "M11 4H13V16L18.500 10.500L19.900 11.900L12 19.800L4.100 11.
 export const UP = "M13 20H11V8L5.500 13.500L4.100 12.100L12 4.200L19.900 12.100L18.500 13.500L13 8Z";
 const LOCK = "M7 10V7A5 5 0 0 1 17 7V10H18.500V21H5.500V10ZM9 10H15V7A3 3 0 0 0 9 7Z";
 const PLUG = "M8 2H10V7H14V2H16V7H18V13L14.500 16.500V21H9.500V16.500L6 13V7H8Z";
-const WARNING = "M12 3L22 20H2ZM11 9V14H13V9ZM11 16V18H13V16Z";
+export const WARNING = "M12 3L22 20H2ZM11 9V14H13V9ZM11 16V18H13V16Z";
 
 /** Draw a router or switch from the side, with the lights of its ports. */
 const drawBox = (ports, isLit) => {
@@ -414,6 +512,7 @@ const STYLES = `
   .with-speeds .number { min-height: 24px; }
   .port.live .number { color: var(--text); }
   .number svg { flex: none; width: 10px; height: 10px; color: var(--faint); }
+  .number svg.alert { color: var(--warn); }
   .speed { order: 1; width: 100%; font-size: 9px; line-height: 10px; color: var(--slow); }
   .label { width: calc(100% + 2px); margin: 0 -1px; font-size: 9px; letter-spacing: -.02em; line-height: 11px; color: var(--faint); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
   @container (min-width: 350px) {
@@ -958,6 +1057,7 @@ class GrandstreamCard extends LiveCard {
       online ? this._describe(port) : this._text("offline"),
       port.powers && formatPoe(this._language, online ? port.power : null),
       port.locked && this._text("locked"),
+      online && port.problem && this._text("problem"),
     ];
     const label = facts.filter(Boolean).join(", ");
     const speed = live && port.slow && !compact && `${port.speed}M`;
@@ -1009,6 +1109,7 @@ class GrandstreamCard extends LiveCard {
         port.short,
         speed && html("span", { class: "speed" }, speed),
         port.internet ? icon(GLOBE) : port.locked && icon(LOCK),
+        online && port.problem && icon(WARNING, "alert"),
       ),
       !compact && html("span", { class: "label", dir: "auto" }, caption),
     );
@@ -1043,6 +1144,7 @@ class GrandstreamCard extends LiveCard {
       port.internet && this._text("internet"),
       this._describe(port),
       port.powers && formatPoe(this._language, port.power),
+      port.problem && this._text("problem"),
     ];
     const title = port.entity
       ? html(
@@ -1079,7 +1181,7 @@ class GrandstreamCard extends LiveCard {
     );
   }
 
-  _drawNote({ ports }) {
+  _drawNote({ online, ports }) {
     const lines = [];
     if (this._config.legend !== false && ports.length) {
       lines.push("legendLink");
@@ -1087,6 +1189,7 @@ class GrandstreamCard extends LiveCard {
       else if (ports.some((port) => port.powers)) lines.push("legendPoe");
       lines.push(ports.some((port) => port.controllable) ? "legendControl" : "legendDetails");
       if (ports.some((port) => port.locked && port.switch)) lines.push("legendLocked");
+      if (online && ports.some((port) => port.problem)) lines.push("legendProblem");
     }
     if (!this._config.note && !lines.length) return null;
     return html(

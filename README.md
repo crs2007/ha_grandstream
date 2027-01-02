@@ -135,6 +135,8 @@ Each device has a **Health score** from 0 (bad) to 100 (good). It is unknown for
 
 What a device doesn't report is left out of its score. With a serious repair, the score is at most 49.
 
+The [network health card](#network-health-card) shows all devices together, with the problems and the last week.
+
 **Latency:** the router doesn't report how fast the internet answers, and this integration sends no pings. If you have a sensor for it, choose it under **Latency sensor** in the options of the router. With the Ping integration of Home Assistant, that is the average round-trip time, which is disabled at first.
 
 ## Power over Ethernet
@@ -181,7 +183,7 @@ This was tried on two ports of a GWN7003 and one of a GWN7711P, all without a ca
 
 ## Dashboard cards
 
-The integration brings a card for each kind of device, **Grandstream router**, **Grandstream switch** and **Grandstream access point**, and a [map of the network](#network-map). There is nothing else to install or to add to the dashboard resources. The device cards were tested with recorded and simulated devices, not yet with real ones.
+The integration brings a card for each kind of device, **Grandstream router**, **Grandstream switch** and **Grandstream access point**, a [map of the network](#network-map) and a card for the [health of the network](#network-health-card). There is nothing else to install or to add to the dashboard resources. The device cards were tested with recorded and simulated devices, not yet with real ones.
 
 1. Edit a dashboard and choose **Add card**.
 2. Under **By card**, search for `Grandstream`. Under **By entity**, choose any entity of the device and the card is suggested.
@@ -198,6 +200,7 @@ Every device card shows a picture of the device, how many ports are connected, h
 | Lock | Cannot be turned off from this card |
 | Globe | Carries the internet connection, on routers that report it. Always locked |
 | Orange headline with a warning | An important port, or the internet port, is off or has no link |
+| Orange triangle next to the number | A problem was found on this port. The [network health card](#network-health-card) says what it is and what to do |
 
 - **Tap a port** for its speed and traffic. You don't need to enable these entities. For ports you [chose to control](#turn-ports-on-and-off), the card also asks whether to turn the port off or on.
 - **Hold a port** for the details and history in Home Assistant.
@@ -250,6 +253,7 @@ The card **Grandstream network map** shows which port leads to which device, sta
 | Yellow line or dot | Slower than 1 Gbit/s |
 | Dashed line or circle | No link |
 | "?" beside a line | Likely, still being checked |
+| Orange triangle | A problem was found on this port or cable. The [network health card](#network-health-card) says what it is and what to do |
 | Faded device | Does not answer |
 | "Connection not known yet" | Devices whose cable was not found so far |
 
@@ -288,6 +292,31 @@ title: Home
 hide_unnamed: true
 ```
 
+## Network health card
+
+The card **Grandstream network health** answers whether the network works well, what is wrong and what to do about it. It was tested with simulated devices only, in a desktop browser. What is judged and when is described under [Health](#health).
+
+| On the card | Meaning |
+|---|---|
+| Score | From 0 to 100 for all devices together. Good from 80, fair from 50, poor below. Each check counts where it is worst, so one bad cable isn't hidden by ten good ones |
+| "Learning" | No device has been watched for three days yet. Problems that need no learning, such as a damaged cable, already show up |
+| Last 7 days | Tap it for a chart with the score of every hour. A gap means that there was no score |
+| Reliability, Internet, Wi-Fi | Tap a part to see its checks, and which device is the lowest |
+| Problems | Serious ones first. Tap one to read what was found, why it is a problem and what to do. The texts are the ones of the [repairs](#repairs), but the card shows every problem, also if there were already three new repairs that day |
+| "No answer from …" | These devices are not reachable at the moment |
+| Wi-Fi channels | Which access points use the same or a neighbouring channel. This is only information: whether they hear each other is not known, and it doesn't change the score |
+
+At 2.4 GHz, channels less than 5 apart overlap. At 5 GHz, only the same channel is compared, because the devices don't report how wide their channels are.
+
+If you may not see all devices, the card only covers the ones you may see, and leaves out the last 7 days.
+
+The only option is `title`, which replaces "Network health":
+
+```yaml
+type: custom:grandstream-health-card
+title: Home
+```
+
 ## Problems
 
 See [docs/troubleshooting.md](docs/troubleshooting.md).
@@ -296,7 +325,7 @@ See [docs/troubleshooting.md](docs/troubleshooting.md).
 
 - The integration talks only to the address you enter. If you turn on **Check for new firmware**, it also loads a public page from `www.grandstream.com`, without sending anything about your devices.
 - Diagnostics leave out the address, community, user, keys, MAC, device name, serial number and the name of the latency sensor.
-- For the [health score](#health), Home Assistant stores on its own disk: hourly values of the last week for each device and port, the times of lost links, restarts and channel changes of the last day, when each device was first seen, its internet port, and the problems that were found. They are listed under the MAC addresses of your Grandstream devices and are deleted when you remove the device. A repair about a stuck Wi-Fi client is stored with its two signals, but without its address.
+- For the [health score](#health), Home Assistant stores on its own disk: hourly values of the last week for each device and port, the times of lost links, restarts and channel changes of the last day, when each device was first seen, its internet port, and the problems that were found. They are listed under the MAC addresses of your Grandstream devices and are deleted when you remove the device. The hourly score of all devices together in the last week is stored too, and is deleted with the last device. A repair about a stuck Wi-Fi client is stored with its two signals, but without its address.
 - To find stuck Wi-Fi clients, the integration reads the MAC addresses and signals of all clients of your access points. It keeps them in memory for a week at most. The addresses are never stored, logged, shown, sent anywhere or listed in the diagnostics.
 - SNMP v1 and v2c are unencrypted. Use v3 where the device offers it, and never open SNMP to the internet.
 

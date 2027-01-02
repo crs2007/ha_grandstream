@@ -14,6 +14,7 @@ import {
   GLOBE,
   LiveCard,
   UP,
+  WARNING,
   drawDevice,
   formatDuration,
   formatSpeed,
@@ -57,7 +58,8 @@ const STYLES = `
   .cable .speed { order: 0; width: auto; font-size: 10px; }
   .remark { display: flex; align-items: center; gap: 4px; }
   .cable .guess { color: var(--action); font-size: 13px; }
-  .cable svg { width: 14px; height: 14px; color: var(--faint); }
+  .cable svg, .plug svg { flex: none; width: 14px; height: 14px; color: var(--faint); }
+  .cable svg.alert, .plug svg.alert { color: var(--warn); }
 
   .plugs { display: flex; flex-wrap: wrap; gap: 4px; }
   .plug {
@@ -243,7 +245,12 @@ class GrandstreamMapCard extends LiveCard {
       ...unplaced.map(countLeaves),
     );
     this._arrange();
-    const legend = ["legendMap", this._state.links.some((link) => link.likely) && "legendLikely"].filter(Boolean);
+    const hasProblem = this._devices.some((device) => device.ports.some((port) => port.problem));
+    const legend = [
+      "legendMap",
+      this._state.links.some((link) => link.likely) && "legendLikely",
+      hasProblem && "legendProblem",
+    ].filter(Boolean);
     const online = this._devices.filter((device) => device.online).length;
     const count = { count: online, total: this._devices.length };
     return [
@@ -273,7 +280,11 @@ class GrandstreamMapCard extends LiveCard {
         clients: state.clients,
         started: state.started,
         host: state.host,
-        ports: inOrder(state.ports).map((port) => ({ ...port, short: shortName(port) })),
+        ports: inOrder(state.ports).map((port) => ({
+          ...port,
+          short: shortName(port),
+          problem: state.online && Boolean(port.problem),
+        })),
       };
     });
     const devices = new Map(this._devices.map((device) => [device.id, device]));
@@ -304,10 +315,12 @@ class GrandstreamMapCard extends LiveCard {
 
   _drawCable(from, to) {
     const { live, speed, slow } = joinEnds(from, to);
+    const problem = from.port.problem || to.port.problem;
     const facts = [
       ...[from, to].map(({ device, port }) => `${device.name} ${this._portName(port)}`),
       this._describe(live, speed),
       to.likely && this._text("likely"),
+      problem && this._text("problem"),
     ].filter(Boolean);
     return this._drawButton(
       from,
@@ -315,7 +328,7 @@ class GrandstreamMapCard extends LiveCard {
       facts.join(", "),
       html("span", { class: "from" }, from.port.short),
       html("span", { class: "wire" }),
-      this._drawRemark(slow && speed, to.likely),
+      this._drawRemark(problem, slow && speed, to.likely),
       html("span", { class: "to" }, to.port.short),
     );
   }
@@ -323,23 +336,29 @@ class GrandstreamMapCard extends LiveCard {
   _drawInternet(device, port) {
     const live = device.online && Boolean(port.link);
     const slow = live && Boolean(port.speed) && port.speed < GIGABIT;
-    const facts = [this._text("internet"), `${device.name} ${this._portName(port)}`, this._describe(live, port.speed)];
+    const facts = [
+      this._text("internet"),
+      `${device.name} ${this._portName(port)}`,
+      this._describe(live, port.speed),
+      port.problem && this._text("problem"),
+    ].filter(Boolean);
     return this._drawButton(
       { device, port },
       `cable ${live ? "live" : ""} ${slow ? "slow" : ""}`,
       facts.join(", "),
       icon(GLOBE),
       html("span", { class: "wire" }),
-      this._drawRemark(slow && port.speed),
+      this._drawRemark(port.problem, slow && port.speed),
       html("span", { class: "to" }, port.short),
     );
   }
 
-  _drawRemark(speed, likely) {
-    if (!speed && !likely) return null;
+  _drawRemark(problem, speed, likely) {
+    if (!problem && !speed && !likely) return null;
     return html(
       "span",
       { class: "remark" },
+      problem && icon(WARNING, "alert"),
       likely && html("span", { class: "guess" }, "?"),
       speed && html("span", { class: "speed" }, `${speed}M`),
     );
@@ -414,15 +433,21 @@ class GrandstreamMapCard extends LiveCard {
     const live = device.online && Boolean(port.link);
     const slow = live && Boolean(port.speed) && port.speed < GIGABIT;
     const what = this._nameTarget(port, link);
-    const label = [`${device.name} ${this._portName(port)}`, what, this._describe(live, port.speed)].join(", ");
+    const facts = [
+      `${device.name} ${this._portName(port)}`,
+      what,
+      this._describe(live, port.speed),
+      port.problem && this._text("problem"),
+    ].filter(Boolean);
     return this._drawButton(
       { device, port },
       `plug ${live ? "live" : ""} ${slow ? "slow" : ""} ${link || port.label ? "" : "unknown"}`,
-      label,
+      facts.join(", "),
       html("span", { class: "lamp-dot" }),
       html("b", {}, port.short),
       html("bdi", { class: "what" }, what),
       slow && html("span", { class: "speed" }, `${port.speed}M`),
+      port.problem && icon(WARNING, "alert"),
     );
   }
 
@@ -486,7 +511,11 @@ class GrandstreamMapCard extends LiveCard {
     const found = link?.likely ? "likely" : "found";
     const origin = link ? (link.manual ? "setByYou" : found) : port.manual && "setByYou";
     const known = device.online || link?.device.online;
-    const facts = [known ? this._describe(cable.live, cable.speed) : this._text("offline"), origin && this._text(origin)];
+    const facts = [
+      known ? this._describe(cable.live, cable.speed) : this._text("offline"),
+      origin && this._text(origin),
+      (port.problem || link?.port.problem) && this._text("problem"),
+    ];
     const close = () => {
       this._focusNext = place;
       this._show(undefined);

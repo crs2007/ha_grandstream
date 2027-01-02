@@ -19,9 +19,14 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import probatio
 
-from .const import DOMAIN
+from .const import CONF_LATENCY_SENSOR, DOMAIN
 from .coordinator import GrandstreamConfigEntry, PortRates
-from .entity import is_poe, is_sfp, port_label
+from .entity import async_port_name, is_poe, is_sfp, port_label
+from .health import DATA_HEALTH, Finding
+from .health.rules import WIFI
+from .health.score import INTERNET, RELIABILITY, combine
+from .health.score import WIFI as WIFI_CHECKS
+from .health.stats import LEARNING
 from .topology import DATA_TOPOLOGY, PortId
 
 _SHOWN = {"name", "entity_id"}  # what the cards show or use of an entity
@@ -71,6 +76,7 @@ def _async_describe_ports(hass: HomeAssistant, entry: GrandstreamConfigEntry) ->
     coordinator = entry.runtime_data
     data = coordinator.data
     registry = er.async_get(hass)
+    affected = hass.data[DATA_HEALTH].affected_ports()
 
     def entity(platform: Platform, key: str) -> er.RegistryEntry | None:
         entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{coordinator.identity.mac}_port_{key}")
@@ -102,6 +108,7 @@ def _async_describe_ports(hass: HomeAssistant, entry: GrandstreamConfigEntry) ->
                 "tx": rates.tx,
                 "entity": link and link.entity_id,
                 "switch": switch and switch.entity_id,
+                "problem": (coordinator.identity.mac, port.key) in affected,
             }
         )
     return ports
@@ -185,6 +192,102 @@ def _async_describe_map(hass: HomeAssistant, connection: websocket_api.ActiveCon
         ],
         "wait": topology.wait,
     }
+
+
+@callback
+def _async_describe_health(hass: HomeAssistant, connection: websocket_api.ActiveConnection) -> dict[str, Any]:
+    """Return how well the devices that the user may read work together, and what is wrong with them."""
+    monitor = hass.data[DATA_HEALTH]
+    registry = dr.async_get(hass)
+    ids: dict[str, str] = {}  # MAC address: device ID
+    devices = []
+    latency = None
+    is_complete = True
+    entry: GrandstreamConfigEntry
+    for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False, include_disabled=False):
+        mac = entry.unique_id
+        device = mac and registry.async_get_device_by_identifier((DOMAIN, mac), entry.entry_id)
+        if not mac or not device:
+            continue
+        if not _async_may_read(hass, connection, entry):
+            is_complete = False
+            continue
+        ids[mac] = device.id
+        online = entry.state is ConfigEntryState.LOADED and entry.runtime_data.last_update_success
+        if monitor.scores(mac).internet is not None:
+            latency = bool(latency or entry.options.get(CONF_LATENCY_SENSOR))
+        radios = entry.runtime_data.health.data.radios if online else ()
+        devices.append(
+            {
+                "device_id": device.id,
+                "online": online,
+                "learning": monitor.learning_day(mac),
+                "channels": [
+                    {"radio": radio.key, "channel": radio.channel}
+                    for radio in sorted(radios, key=lambda radio: radio.key)
+                    if radio.channel is not None
+                ],
+            }
+        )
+
+    scores = {mac: monitor.scores(mac) for mac in ids if not monitor.is_learning(mac)}
+    total = combine(scores.values())
+    parts = {}
+    for part, score, checks in (
+        ("reliability", total.reliability, RELIABILITY),
+        ("internet", total.internet, INTERNET),
+        ("wifi", total.wifi, WIFI_CHECKS),
+    ):
+        if score is None:
+            continue
+        parts[part] = {
+            "score": round(score),
+            "checks": [
+                {
+                    "check": check,
+                    "score": round(worst),
+                    "device_id": next(ids[mac] for mac in scores if scores[mac].checks.get(check) == worst),
+                }
+                for check in checks
+                if (worst := total.checks[check]) is not None
+            ],
+        }
+    return {
+        "devices": devices,
+        "learning_days": LEARNING // 24,
+        "score": None if total.overall is None else round(total.overall),
+        "parts": parts,
+        "latency": latency,  # whether a sensor was chosen, None without an internet connection to judge
+        "findings": _async_describe_findings(hass, ids),
+        # It is about all devices, so it would tell something about those that the user may not read.
+        "history": [[start, round(score)] for start, score in monitor.history()] if is_complete else None,
+    }
+
+
+@callback
+def _async_describe_findings(hass: HomeAssistant, ids: dict[str, str]) -> list[dict[str, Any]]:
+    """Return what is wrong with some devices, serious problems first. The card knows the texts and device names."""
+    monitor = hass.data[DATA_HEALTH]
+
+    def place(port: PortId) -> dict[str, str | None]:
+        mac, key = port
+        return {"device_id": ids[mac], "port": None if key == WIFI else async_port_name(hass, mac, key)}
+
+    def describe(rule: str, port: PortId, finding: Finding) -> dict[str, Any] | None:
+        hit = finding.hit
+        if not finding.active or hit is None or (hit.other and hit.other[0] not in ids):
+            return None
+        return {
+            "id": f"{rule} {ids[port[0]]} {port[1]}",
+            "severity": hit.severity,
+            "text": hit.text,
+            "evidence": dict(hit.evidence),
+            **place(port),
+            "other": place(hit.other) if hit.other else None,
+        }
+
+    found = [describe(rule, (mac, port), finding) for mac in ids for rule, port, finding in monitor.findings(mac)]
+    return sorted((item for item in found if item), key=lambda item: item["severity"] != "critical")
 
 
 @callback
@@ -281,6 +384,44 @@ def async_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveCon
     @callback
     def unsubscribe() -> None:
         stop_listening()
+        stop_following()
+        stop_tracking()
+
+    connection.subscriptions[msg["id"]] = unsubscribe
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command({probatio.Required("type"): "grandstream/subscribe_health"})
+@callback
+def async_subscribe_health(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send the health of the network now, and whenever it changes."""
+    last: dict[str, Any] | None = None
+
+    @callback
+    def send() -> None:
+        nonlocal last
+        state = _async_describe_health(hass, connection)
+        if state != last:  # most polls change nothing
+            last = state
+            connection.send_event(msg["id"], state)
+
+    @callback
+    def entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if entry.domain == DOMAIN:
+            send()
+
+    stop_listening = hass.data[DATA_HEALTH].async_add_listener(send)
+    stop_polls = hass.data[DATA_TOPOLOGY].async_add_listener(send)  # also tells when a device stops answering
+    stop_following = async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed)
+    stop_tracking = _async_track_names(hass, send)
+
+    @callback
+    def unsubscribe() -> None:
+        stop_listening()
+        stop_polls()
         stop_following()
         stop_tracking()
 

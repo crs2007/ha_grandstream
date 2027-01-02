@@ -22,8 +22,8 @@ from ..const import CONF_LATENCY_SENSOR, DOMAIN, MANUFACTURER
 from ..coordinator import GrandstreamCoordinator
 from ..entity import async_port_name
 from ..topology import DATA_TOPOLOGY, PortId
-from .rules import GIGABIT, RULES, WEAK_SIGNAL, Client, Finding, Network, Port
-from .score import Scores, linear, unusual, worst
+from .rules import GIGABIT, RULES, WEAK_SIGNAL, WIFI, Client, Finding, Network, Port
+from .score import Scores, combine, linear, unusual, worst
 from .stats import KEEP, LEARNING, Baseline, Series
 
 MAX_CARDS = 3  # new ones per day
@@ -78,6 +78,7 @@ class HealthMonitor:
         self._since: dict[str, float] = {}  # when a device was first seen
         self._uplinks: dict[str, list[str]] = {}  # the last ports with the internet connection
         self._cards: list[float] = []  # when the last repairs were created
+        self._history = Series()  # the score of all devices together
         self._devices: dict[str, _Device] = {}
         # Signals by Wi-Fi client and access point. In memory only: the addresses of clients are never stored.
         self._signals: dict[str, dict[str, Series]] = {}
@@ -93,6 +94,7 @@ class HealthMonitor:
         self._since = data.get("since", {})
         self._uplinks = data.get("uplinks", {})
         self._cards = data.get("cards", [])
+        self._history = Series(data.get("history"))
 
     @callback
     def _async_save(self, delay: float = _SAVE_DELAY) -> None:
@@ -111,6 +113,7 @@ class HealthMonitor:
             "since": self._since,
             "uplinks": self._uplinks,
             "cards": self._cards,
+            "history": self._history.rows(),
         }
 
     @callback
@@ -119,10 +122,15 @@ class HealthMonitor:
         self._listeners.append(listener)
         return lambda: self._listeners.remove(listener)
 
+    def learning_day(self, mac: str) -> int | None:
+        """Return which day of learning it is, from 1. None once enough is known to tell what is normal."""
+        now = _now()
+        hours = (now - self._since.get(mac, now)) / 3600
+        return int(hours // 24) + 1 if hours < LEARNING else None
+
     def is_learning(self, mac: str) -> bool:
         """Return True until enough is known to tell what is normal."""
-        now = _now()
-        return now - self._since.get(mac, now) < LEARNING * 3600
+        return self.learning_day(mac) is not None
 
     def scores(self, mac: str) -> Scores:
         """Return the scores of a loaded device."""
@@ -135,6 +143,21 @@ class HealthMonitor:
             rule, device, port = key.split("|", 2)
             if device == mac:
                 yield rule, port, finding
+
+    def affected_ports(self) -> set[PortId]:
+        """Return the ports with a problem. A bad connection affects both of its ends."""
+        ports: set[PortId] = set()
+        for key, finding in self._findings.items():
+            if finding.active and finding.hit:
+                _, mac, port = key.split("|", 2)
+                ports.add((mac, port))
+                if finding.hit.other:
+                    ports.add(finding.hit.other)
+        return {port for port in ports if port[1] != WIFI}
+
+    def history(self) -> list[tuple[int, float]]:
+        """Return the score of all devices together in the last week: start of the hour, average."""
+        return self._history.means(_now())
 
     def summary(self, mac: str) -> dict[str, dict[str, float | None]]:
         """Return the values of a device for the diagnostics, without the name of the latency sensor."""
@@ -189,6 +212,8 @@ class HealthMonitor:
         self._keep_signals(lambda other, _: other != mac)
         self._since.pop(mac, None)
         self._uplinks.pop(mac, None)
+        if not self._since:
+            self._history = Series()
         self._async_save(1)
 
     @callback
@@ -230,6 +255,9 @@ class HealthMonitor:
         self._apply_rules(mac, network, now)
         self._show_cards(mac, now)
         self._rate(mac, network, now)
+        overall = combine(self.scores(known) for known in self._devices if not self.is_learning(known)).overall
+        if overall is not None:
+            self._history.add(now, overall)
         self._async_save()
         for listener in list(self._listeners):
             listener()

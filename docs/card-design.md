@@ -1,6 +1,6 @@
 # Card design
 
-The standard for the dashboard cards in `custom_components/grandstream/frontend`. Routers, switches and access points share one template in `cards.js`, so that a new model needs no new card. The [network map](#network-map) in `map.js` has its own. For how to use the cards, see the [README](../README.md#dashboard-cards).
+The standard for the dashboard cards in `custom_components/grandstream/frontend`. Routers, switches and access points share one template in `cards.js`, so that a new model needs no new card. The [network map](#network-map) in `map.js` and the [network health](#network-health) in `health.js` have their own. For how to use the cards, see the [README](../README.md#dashboard-cards).
 
 ## Principles
 
@@ -47,6 +47,7 @@ From top to bottom. A part without content is left out, and the order never chan
 | Number | As printed on the device. Bright with link, else grey |
 | Speed | Only below 1 Gbit/s: `100M`, `10M` |
 | Symbol | Globe for the internet port, lock for other locked ports |
+| Mark | Orange triangle after the number and symbol if the integration found a problem on the port. Not while the device is offline. The explanation then says what it means |
 | Label | `off`, else the name the user gave the link entity, else `Internet` for that port |
 
 The number of ports decides the layout:
@@ -61,7 +62,7 @@ SFP sockets always form a group of their own after the RJ45 sockets. The panel r
 
 ## Network map
 
-The map follows the same principles, colours, sizes and texts. Both kinds of cards extend `LiveCard`, which holds what they share: following the data, waiting with a redraw while something is pressed, and the details box.
+The map follows the same principles, colours, sizes and texts. All cards extend `LiveCard`, which holds what they share: following the data, waiting with a redraw while something is pressed, and the details box.
 
 | # | Part | Content |
 |---|---|---|
@@ -77,7 +78,45 @@ The map follows the same principles, colours, sizes and texts. Both kinds of car
 - **A line** runs without a gap from device to device, 3 wide, with the port numbers at both ends. A port without a known device is a plug inside its device.
 - **A found connection and one set by hand look the same.** The details say which it is.
 - **A likely connection has a "?"** beside its line, and the explanation says what that means.
+- **A problem has an orange triangle**, beside the line if either end is affected, else inside the plug.
 - **While a list of choices is open or a name is typed**, the map is not redrawn, for at most 30 seconds. What was typed stays.
+
+## Network health
+
+This card follows the same principles, colours, sizes and texts. The integration judges, in `health/`; the card only shows the result and never works out a score itself.
+
+| # | Part | Content |
+|---|---|---|
+| 1 | Title | `Network health`, or the user's title |
+| 2 | Headline | Symbol, score and word: `49 Poor` |
+| 3 | Status | Number of problems, and `Last 7 days`, which opens the chart |
+| 4 | Warning | Devices that don't answer |
+| 5 | Parts | Reliability, Internet, Wi-Fi: a tile each, with score, symbol and word. A part that nothing reports is left out |
+| 6 | Problems | Serious ones first. Three, then `2 more` |
+| 7 | Wi-Fi channels | `Overlap` or `No overlap`, and the channels per band when opened |
+| 8 | Note | Devices that are still learning, and a missing latency sensor |
+
+| Level | Score | Symbol | Colour |
+|---|---|---|---|
+| Good | From 80 | Circle with a check mark | `--good` |
+| Fair | From 50 | Triangle | `--warn` |
+| Poor | Below 50 | Octagon | `--danger` |
+
+A serious problem has the symbol and colour of Poor, any other those of Fair.
+
+| State | Headline | Rest of the card |
+|---|---|---|
+| All devices learning | Grey, `Learning (day 2 of 3)` | One sentence on when the score starts, no parts |
+| Some devices learning | The score of the others | The note tells how many are missing |
+| No score for another reason | Grey, `No score` | |
+| No problem, every score good | The score | `Everything looks fine`, but not while a device doesn't answer |
+| No problem, but a lower score | The score | A hint to tap a part with a low score |
+| No history | | No `Last 7 days`. Also if the user may not see every device, because the history is about all of them |
+
+- **One box is open at a time**, directly below what opened it.
+- **The chart** always goes from 0 to 100 and from left to right, in every language. A missing hour is a gap in the line, never a guess. The pointer or the arrow keys show the time and score of an hour.
+- **The texts of a problem** are the ones of its repair, from `translations/`. Only bold, paragraphs and numbered lists are drawn, as elements and never as HTML.
+- **Overlapping channels are information**, not a problem: they don't change the score, because nobody knows if the access points hear each other.
 
 ## Interaction
 
@@ -88,7 +127,8 @@ The map follows the same principles, colours, sizes and texts. Both kinds of car
 | Hold a port | More information in Home Assistant |
 | Arrow keys | Next or previous port. The ports are one stop for the Tab key |
 | Escape | Closes the details and returns to the port |
-| Tap the top | Device page, for administrators |
+| Tap the top | Device page, for administrators. On the health card, the last 7 days |
+| Arrow keys, Home and End in the chart | Another hour |
 
 - The internet port and locked ports can't be turned off, but can be turned on again.
 - The question says what stops: the general sentence, then the user's note about that port.
@@ -105,11 +145,11 @@ The colours are fixed instead of taken from the theme, because the lights need a
 | `--text` | `#c9d1d9` | `#24292f` |
 | `--soft`: status | `#8b949e` | `#57606a` |
 | `--faint`: identity, labels, note | `#7d8894` | `#656d76` |
-| `--good`: headline, outlet on | `#34d399` | `#047857` |
-| `--warn`: headline and warning | `#fb923c` | `#c2410c` |
+| `--good`: headline, outlet on, Good | `#34d399` | `#047857` |
+| `--warn`: headline, warning, mark, Fair | `#fb923c` | `#c2410c` |
 | `--slow`: speed below 1 Gbit/s, watts | `#facc15` | `#854d0e` |
 | `--action`: links, focus | `#58a6ff` | `#0969da` |
-| `--danger`: turn off | `#ff7b72` | `#b42318` |
+| `--danger`: turn off, Poor | `#ff7b72` | `#b42318` |
 | `--light-link` | `#4ade80` | `#16a34a` |
 | `--light-poe` | `#facc15` | `#eab308` |
 
@@ -142,4 +182,4 @@ Most models need nothing: the card takes the kind, ports, numbers and sockets fr
 
 New information, such as the number of Wi-Fi clients, goes into the corner if it is one number, and into an action row if it leads somewhere.
 
-Check a change at 340, 500 and 900 pixels wide, with 2, 8, 11, 28 and 52 ports, in dark, light and Hebrew, online and offline. Check the map at the same widths, with known and unknown connections.
+Check a change at 340, 500 and 900 pixels wide, with 2, 8, 11, 28 and 52 ports, in dark, light and Hebrew, online and offline. Check the map at the same widths, with known and unknown connections. Check the health card at the same widths, in every state above and with each box open.
